@@ -32,7 +32,8 @@ async def main():
             controller.state.update(last_attempt=fixture.evidence['attempt'],
                 last_start_decision_snapshot=fixture.evidence['snapshot'],
                 run_history=fixture.evidence['history'],
-                last_completed_capture_start=fixture.evidence['completed_capture_start'])
+                last_completed_capture_start=(datetime.fromisoformat(fixture.evidence['completed_capture_start']) + timedelta(seconds=7)).isoformat(),
+                last_cycle_completed_at=(datetime.fromisoformat(fixture.evidence['completed_at']) + timedelta(seconds=6)).isoformat())
             runtime = LegacyRuntime(hass)
             runtime.schedule_config_provider = controller.configure_schedule
             await runtime.store.async_save({'schema_version': 1, 'instances': {'1': instance}})

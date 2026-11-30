@@ -109,6 +109,7 @@ class ProgramIdentityTests(unittest.TestCase):
         app.update_program_model(instance, last)
         instance['last_cycle'] = last
         self.evidence['completed_capture_start'] = last['start']
+        self.evidence['completed_at'] = last['finish']
         return instance
 
     def test_exact_retained_capture_repair_preserves_totals_and_is_idempotent(self):
@@ -124,6 +125,28 @@ class ProgramIdentityTests(unittest.TestCase):
         before = deepcopy(instance)
         self.assertFalse(app.repair_unidentified_last_capture(instance, self.config, self.start + timedelta(hours=5)))
         self.assertEqual(before, instance)
+
+    def test_recovery_accepts_bounded_ha_publication_delay_at_both_ends(self):
+        instance = self.repair_fixture()
+        last = instance['last_cycle']
+        self.evidence['completed_capture_start'] = (datetime.fromisoformat(last['start']) + timedelta(seconds=7)).isoformat()
+        self.evidence['completed_at'] = (datetime.fromisoformat(last['finish']) + timedelta(seconds=6)).isoformat()
+        self.assertTrue(app.repair_unidentified_last_capture(instance, self.config, self.start + timedelta(hours=5)))
+        self.assertEqual(instance['runs'], 3)
+        self.assertEqual(instance['last_cycle']['program'], 'Eco50')
+
+    def test_recovery_requires_both_ends_within_publication_delay_bound(self):
+        for key in ('completed_capture_start', 'completed_at'):
+            for delay in (-1, 31, None):
+                with self.subTest(key=key, delay=delay):
+                    instance = self.repair_fixture()
+                    if delay is None:
+                        self.evidence.pop(key)
+                    else:
+                        self.evidence[key] = (datetime.fromisoformat(self.evidence[key]) + timedelta(seconds=delay)).isoformat()
+                    before = deepcopy(instance)
+                    self.assertFalse(app.repair_unidentified_last_capture(instance, self.config, self.start + timedelta(hours=5)))
+                    self.assertEqual(instance, before)
 
     def test_reload_quality_checks_preserve_known_historical_models(self):
         instance = self.repair_fixture()

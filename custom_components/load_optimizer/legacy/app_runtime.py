@@ -1223,7 +1223,16 @@ def repair_unidentified_last_capture(instance: dict, config: dict, now: datetime
             or instance.get("program_identity_repair")):
         return False
     evidence = config.get("program_execution_evidence") or {}
-    if datetime_from_value(evidence.get("completed_capture_start")) != datetime_from_value(last.get("start")):
+    reported_start = datetime_from_value(evidence.get("completed_capture_start"))
+    reported_finish = datetime_from_value(evidence.get("completed_at"))
+    capture_start = datetime_from_value(last.get("start"))
+    capture_finish = datetime_from_value(last.get("finish"))
+    # Native lifecycle timestamps come from HA state publication, a few seconds
+    # after the worker's measurements. Require both ends to agree within 30s;
+    # the start snapshot, successful confirmation and unique record still match.
+    if (not all((reported_start, reported_finish, capture_start, capture_finish))
+            or not 0 <= (reported_start - capture_start).total_seconds() <= 30
+            or not 0 <= (reported_finish - capture_finish).total_seconds() <= 30):
         return False
     identity = confirmed_capture_program(config, last.get("start"), now, allow_completed=True)
     finish = datetime_from_value(last.get("finish"))

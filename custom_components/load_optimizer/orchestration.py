@@ -206,6 +206,7 @@ class NativeOrchestrator:
             "snapshot": self.state.get("last_start_decision_snapshot"),
             "history": self.state.get("run_history", []),
             "completed_capture_start": self.state.get("last_completed_capture_start"),
+            "completed_at": self.state.get("last_cycle_completed_at"),
         })
         request = self.state.get("request") or {}
         if request.get("normal_wash"):

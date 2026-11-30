@@ -8,7 +8,8 @@
 - Retain unidentified or conflicting captures for review without adding them to
   a programme model. Appliances without a programme sensor retain Default learning.
 - Recover the retained unknown-programme capture from Default only when its exact
-  completed native start and complete Default history can be verified. Preserve
+  completed native start and complete Default history can be verified, allowing
+  at most 30 seconds of HA publication delay at both capture boundaries. Preserve
   original records, raw power readings and total runs; repeat scans are idempotent.
 
 ## 1.10.0
