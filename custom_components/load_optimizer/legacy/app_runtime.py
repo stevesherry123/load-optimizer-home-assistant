@@ -8,6 +8,7 @@ import math
 import os
 import textwrap
 import time
+from copy import deepcopy
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -826,6 +827,10 @@ def stat_summary(model: dict, name: str, digits: int) -> tuple[float | None, flo
 
 
 def cycle_quality_issue(config: dict, cycle: dict) -> str | None:
+    if cycle.get("program_identity_conflict"):
+        return "program_identity_changed_during_cycle"
+    if config.get("program_sensor") and normalise_program(cycle.get("program")) == "unknown":
+        return "program_identity_unavailable"
     if cycle.get("power_source_gap"):
         return "power_source_gap_during_cycle"
     min_runtime = float(config.get("learning_min_runtime_minutes", 5))
@@ -912,7 +917,7 @@ def repair_learning_quality(database: dict, configs: list[dict]) -> None:
             valid_cycles = []
             removed_cycles = []
             for cycle in recent_cycles:
-                reason = cycle_quality_issue(config, cycle)
+                reason = cycle_quality_issue(config, dict(cycle, program=program))
                 if reason:
                     removed = dict(cycle)
                     removed.update({
@@ -1175,6 +1180,83 @@ def compact_profile_data(models: dict, last_cycle: dict) -> dict:
             "points": last_cycle_points,
         },
     }
+
+
+def confirmed_capture_program(config: dict, capture_start: object, now: datetime, *, allow_completed: bool = False) -> dict | None:
+    """Match this power capture to a successfully confirmed native start only."""
+    if str(config.get("instance_id")) != "1":
+        return None
+    evidence = config.get("program_execution_evidence") or {}
+    attempt = datetime_from_value(evidence.get("attempt"))
+    start = datetime_from_value(capture_start)
+    snapshot = evidence.get("snapshot") or {}
+    program = normalise_program((snapshot.get("request") or {}).get("program"))
+    if (not attempt or not start or program == "unknown"
+            or snapshot.get("action") != "execute"
+            or datetime_from_value(snapshot.get("captured_at")) != attempt):
+        return None
+    # Capture begins after power-up, possibly before confirmation is published.
+    # Bound both delays so an old successful command cannot label a manual wash.
+    if not attempt <= start <= attempt + timedelta(minutes=10):
+        return None
+    completed = datetime_from_value(evidence.get("completed_capture_start"))
+    if completed and completed >= start and not allow_completed:
+        return None
+    confirmations = [row for row in evidence.get("history", [])
+                     if row.get("result") == "confirmed" and row.get("reason") == "start_confirmed"
+                     and normalise_program(row.get("program")) == program]
+    for row in confirmations:
+        confirmed = datetime_from_value(row.get("timestamp"))
+        if (confirmed and attempt <= confirmed <= min(now, attempt + timedelta(minutes=10))
+                and start <= confirmed + timedelta(minutes=2)):
+            return {"program": program, "source": "confirmed_native_start",
+                    "attempt": attempt.isoformat(), "confirmed_at": confirmed.isoformat(),
+                    "capture_start": start.isoformat()}
+    return None
+
+
+def repair_unidentified_last_capture(instance: dict, config: dict, now: datetime) -> bool:
+    """Recover only an exact, fully retained Default record; preserve originals."""
+    last = instance.get("last_cycle") or {}
+    if (normalise_program(last.get("program")) != "unknown" or instance.get("cycle_start")
+            or last.get("learning_excluded") or not config.get("program_sensor")
+            or instance.get("program_identity_repair")):
+        return False
+    evidence = config.get("program_execution_evidence") or {}
+    if datetime_from_value(evidence.get("completed_capture_start")) != datetime_from_value(last.get("start")):
+        return False
+    identity = confirmed_capture_program(config, last.get("start"), now, allow_completed=True)
+    finish = datetime_from_value(last.get("finish"))
+    if (not identity or not finish or finish > now or cycle_quality_issue(config, dict(last, program=identity["program"]))
+            or not capture_minute_profile(last)):
+        return False
+    models = instance.get("program_models", {})
+    default = models.get("Default") or {}
+    rows = default.get("recent_cycles", [])
+    # Rebuilding from a truncated recent window would destroy lifetime history.
+    if (not rows or default.get("runs") != len(rows)
+            or default.get("profile_count") != len(rows)
+            or any(len(row.get("normalised_power_profile_w", [])) != 20 for row in rows)):
+        return False
+    matches = [row for row in rows if all(row.get(key) == last.get(key)
+               for key in ("start", "finish", "runtime_minutes", "energy_kwh"))]
+    destination = models.get(identity["program"], {})
+    if len(matches) != 1 or any(row.get("finish") == last.get("finish")
+                               for row in destination.get("recent_cycles", [])):
+        return False
+    instance["program_identity_repair"] = {
+        "original_default_model": deepcopy(default), "original_last_cycle": deepcopy(last),
+        "identity": identity, "repaired_at": now.isoformat(),
+    }
+    remaining = [row for row in rows if row is not matches[0]]
+    if remaining:
+        rebuild_model_from_recent_cycles(default, remaining)
+    else:
+        models.pop("Default")
+    last.update(program=identity["program"], program_identity=identity)
+    update_program_model(instance, last)
+    EVENTS.info("LO-PROGRAM-RECOVERED", "Retained capture matched to its confirmed start", program=last["program"])
+    return True
 
 
 def update_program_model(instance: dict, cycle: dict) -> dict:
@@ -2479,6 +2561,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
     now = now or datetime.now(timezone.utc)
     instance_id = str(config.get("instance_id", "1"))
     instance = database.setdefault("instances", {}).setdefault(instance_id, {})
+    repair_unidentified_last_capture(instance, config, now)
     prefix = f"sensor.load_optimizer_{instance_id}"
     name = config["name"]
     configured = bool(config["power_sensor"])
@@ -2532,6 +2615,17 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         "friendly_name": f"{name} Program", "icon": "mdi:format-list-bulleted", "source_entity": config["program_sensor"] or None,
     })
 
+    if instance.get("cycle_start"):
+        identity = confirmed_capture_program(config, instance["cycle_start"], now)
+        if program != "unknown":
+            if instance.get("program") and instance["program"] != program:
+                instance["capture_program_conflict"] = True
+            instance["program"] = program
+            instance["capture_program_identity"] = {"source": "active_program_sensor", "program": program}
+        elif not instance.get("program") and identity:
+            instance["program"] = identity["program"]
+            instance["capture_program_identity"] = identity
+
     if power is None and instance.get("cycle_start"):
         if not instance.get("capture_power_gap"):
             EVENTS.warning("LO-CYCLE-SOURCE-GAP", "Power readings missing; capture retained but excluded from learning", instance_id=instance_id)
@@ -2549,7 +2643,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         }
         for key in ("cycle_start", "start_energy", "peak_power", "samples", "profile", "below_threshold",
                     "finish_candidate", "program", "capture_interrupted", "capture_interrupted_at",
-                    "capture_power_gap", "power_source_missing_since", "capture_program_options", "capture_program_options_changed"):
+                    "capture_power_gap", "power_source_missing_since", "capture_program_options", "capture_program_options_changed", "capture_program_identity", "capture_program_conflict"):
             instance.pop(key, None)
     active = power is not None and power >= config["active_power_threshold"] and not delayed_start
     if active and not operation_state_finished:
@@ -2602,7 +2696,9 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
             if instance.get("capture_power_gap"):
                 energy_kwh, energy_source = None, "incomplete_power_profile"
             last = {
-                "program": instance.get("program") or program,
+                "program": instance.get("program") or (program if config.get("program_sensor") else "Default"),
+                "program_identity": instance.get("capture_program_identity"),
+                "program_identity_conflict": bool(instance.get("capture_program_conflict")),
                 "start": instance["cycle_start"],
                 "program_options": instance.get("capture_program_options", {"status": "not_exposed", "values": {}}),
                 "program_options_changed": bool(instance.get("capture_program_options_changed")),
@@ -2645,10 +2741,11 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
                 update_program_model(instance, last)
                 instance["runs"] = int(instance.get("runs", 0)) + 1
                 EVENTS.info("LO-CYCLE-COMPLETE", "Cycle learned successfully", instance_id=instance_id, program=last.get("program"), runtime_minutes=last.get("runtime_minutes"), energy_kwh=last.get("energy_kwh"), total_runs=instance["runs"])
-            for key in ("cycle_start", "start_energy", "peak_power", "samples", "profile", "below_threshold", "finish_candidate", "program", "capture_interrupted", "capture_interrupted_at", "capture_power_gap", "power_source_missing_since", "capture_program_options", "capture_program_options_changed"):
+            for key in ("cycle_start", "start_energy", "peak_power", "samples", "profile", "below_threshold", "finish_candidate", "program", "capture_interrupted", "capture_interrupted_at", "capture_power_gap", "power_source_missing_since", "capture_program_options", "capture_program_options_changed", "capture_program_identity", "capture_program_conflict"):
                 instance.pop(key, None)
-    if instance.get("cycle_start") and program not in ("unknown", "unavailable", ""):
+    if instance.get("cycle_start") and program != "unknown":
         instance["program"] = program
+        instance["capture_program_identity"] = {"source": "active_program_sensor", "program": program}
 
     cycle_state = "running" if instance.get("cycle_start") else "scheduled" if delayed_start else "idle"
     missing_since = datetime_from_value(instance.get("power_source_missing_since"))

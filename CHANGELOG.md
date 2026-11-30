@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Recover a missing active programme from the matching confirmed native start,
+  with bounded capture/start timing and persisted identity evidence. Never use
+  the selected programme or an old/failed start to label an unrelated wash.
+- Retain unidentified or conflicting captures for review without adding them to
+  a programme model. Appliances without a programme sensor retain Default learning.
+- Recover the retained unknown-programme capture from Default only when its exact
+  completed native start and complete Default history can be verified. Preserve
+  original records, raw power readings and total runs; repeat scans are idempotent.
+
 ## 1.10.0
 
 - Retain energy-preserving elapsed-minute profiles from complete, finite power

@@ -361,6 +361,18 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.scheduler.state["execution_status"], "awaiting_plan")
         self.assertEqual(request["window_end"], "2026-10-09T06:00:00+00:00")
 
+    async def test_learner_receives_detached_execution_evidence_only_for_dishwasher(self):
+        self.scheduler.state.update(last_attempt="2026-11-30T02:30:00Z",
+            last_start_decision_snapshot={"action": "execute", "request": {"program": "Eco50"}},
+            run_history=[{"result": "confirmed", "program": "Eco50"}],
+            last_completed_capture_start="2026-11-30T02:31:00Z")
+        config = self.scheduler.configure_schedule({"instance_id": "1"})
+        evidence = config["program_execution_evidence"]
+        self.assertEqual(evidence["attempt"], self.scheduler.state["last_attempt"])
+        evidence["history"][0]["program"] = "Quick45"
+        self.assertEqual(self.scheduler.state["run_history"][0]["program"], "Eco50")
+        self.assertNotIn("program_execution_evidence", self.scheduler.configure_schedule({"instance_id": "2"}))
+
     async def test_settings_keep_custom_yaml_and_changes_only_affect_future_windows(self):
         self.scheduler.state["auto_mode_enabled"] = False
         other = {"instance_id": "2", "schedule_overnight_start": "23:00"}

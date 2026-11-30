@@ -199,6 +199,14 @@ class NativeOrchestrator:
                 f"schedule_overnight_{key}", "21:00" if key == "start" else "07:00",
             )
         self.schedule_config = dict(config)
+        # Copy durable execution evidence on the event loop, before the learner
+        # runs in its worker. A selected programme alone is not start evidence.
+        config["program_execution_evidence"] = deepcopy({
+            "attempt": self.state.get("last_attempt"),
+            "snapshot": self.state.get("last_start_decision_snapshot"),
+            "history": self.state.get("run_history", []),
+            "completed_capture_start": self.state.get("last_completed_capture_start"),
+        })
         request = self.state.get("request") or {}
         if request.get("normal_wash"):
             config.update(schedule_request_created_at=request.get("created_at"),
