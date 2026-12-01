@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.2
+
+- Reconcile energy counters that visibly reset to zero around local midnight.
+  Report missing readings and unverified resets without replacing a valid
+  power-based cycle measurement.
+- Add a Last measured cycle card with measurement sources, meter availability
+  and a notice when a newer capture was excluded from learning.
+
 ## 1.10.1
 
 - Add a standalone Python tool to compare a saved cycle quote with electricity

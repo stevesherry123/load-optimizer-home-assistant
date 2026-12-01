@@ -4,14 +4,15 @@ Plan appliance cycles and EV charging around your electricity tariff using
 existing Home Assistant entities. Learn when an appliance uses energy during a
 cycle, compare running costs, and find suitable low-cost or negative-price windows.
 
-Version **1.10.0** captures energy-preserving minute profiles so short heating
-bursts are retained in tariff comparisons. Existing learning is preserved; the
-richer forecast activates after five compatible complete captures, with explicit
-progress and fallback status. It retains recent-cycle duration/energy predictions,
-reliable Ofgem benchmarks, dishwasher scheduling, EV advisory plans and optional
-dashboards. Development is consolidated on **main**; published stable releases
-are the normal update channel. Automatic charger control remains separate work.
-See the [estimation guide](docs/estimation-replay.md) for evidence and limitations.
+Version **1.10.2** adds a Last measured cycle card and accounts for energy
+counters that visibly reset around midnight. The card shows which source measured
+cycle energy and whether the optional counter corroborated it.
+
+Minute profiles retain short heating bursts in tariff comparisons. The richer
+forecast activates after five compatible complete captures and shows progress
+while it falls back to the existing profile. Published stable releases are the
+normal update channel. See the [dashboard guide](docs/dashboard.md) and the
+[estimation guide](docs/estimation-replay.md).
 
 ## Stable Features
 

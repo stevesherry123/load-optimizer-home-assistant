@@ -92,6 +92,53 @@ views:
           - sensor.load_optimizer_1_estimated_scheduled_cost
           - sensor.load_optimizer_1_good_to_start
       - type: markdown
+        title: Last measured cycle
+        content: |-
+          {% set profile = 'sensor.load_optimizer_1_last_profile' %}
+          {% set discarded = 'sensor.load_optimizer_1_last_discarded_cycle' %}
+          {% set finish = as_timestamp(states('sensor.load_optimizer_1_last_finish'), none) %}
+          {% set discarded_finish = as_timestamp(state_attr(discarded, 'finish'), none) %}
+          {% set counter_health = state_attr('sensor.load_optimizer_1_status', 'energy_source_status') %}
+          {% set counter_status = state_attr(profile, 'energy_sensor_status') %}
+          {% set energy = state_attr(profile, 'energy_kwh') %}
+          {% set counter = state_attr(profile, 'energy_sensor_delta_kwh') %}
+          {% set source = state_attr(profile, 'energy_source') %}
+          {% if finish is none %}
+          No cycle has been accepted for learning yet.
+          {% else %}
+          **{{ state_attr(profile, 'program') | default('Unknown programme', true) }}**
+          completed {{ finish | timestamp_custom('%d %b at %H:%M %Z') }} ·
+          {{ state_attr(profile, 'runtime_minutes') | round(1, default='Unknown') }} min
+
+          {% if energy is number %}
+          **Energy used:** {{ energy | round(4) }} kWh{% if source == 'power_profile' %} from plug power readings{% elif source == 'energy_sensor_delta' %} from the energy counter{% endif %}.
+          {% else %}
+          No usable energy measurement was recorded.
+          {% endif %}
+
+          {% if counter_status in ['monotonic', 'midnight_reset'] and counter is number %}
+          **Energy counter:** {{ counter | round(4) }} kWh{% if counter_status == 'midnight_reset' %} across a midnight reset{% endif %}.
+          {% elif counter_status == 'unverified_reset' %}
+          The energy counter dropped during the cycle and its reset could not be verified.
+          {% elif counter_status == 'missing_or_invalid_reading' %}
+          The energy counter had missing or invalid readings during the cycle.
+          {% elif counter_status is none %}
+          Counter verification was not recorded for this cycle.
+          {% endif %}
+          {% endif %}
+
+          {% if counter_health == 'unavailable' %}
+          The energy counter is currently unavailable. Check the configured sensor in Home Assistant.
+          {% elif counter_health == 'not_configured' %}
+          No optional energy counter is configured.
+          {% endif %}
+
+          {% if discarded_finish is not none and (finish is none or discarded_finish > finish) %}
+          **Newer capture excluded from learning**
+          · {{ discarded_finish | timestamp_custom('%d %b at %H:%M %Z') }}.
+          {{ (state_attr(discarded, 'exclusion_reason') or 'Reason unavailable') | replace('_', ' ') | capitalize }}.
+          {% endif %}
+      - type: markdown
         title: Automatic Scheduling
         content: |-
           {% set explanation = 'sensor.load_optimizer_1_automation_explanation' %}

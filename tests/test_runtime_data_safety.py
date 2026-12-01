@@ -58,6 +58,19 @@ class CaptureDataSafetyTests(unittest.TestCase):
                 self.assertEqual(self.status().args[3]["health_status"], "power_source_unavailable")
                 self.database = original
 
+    def test_optional_counter_health_does_not_interrupt_capture(self):
+        self.assertEqual(self.status().args[3]["energy_source_status"], "available")
+        self.sources["sensor.energy"]["state"] = "-1"
+        self.scan(7)
+        self.assertEqual(self.status().args[2], "capturing")
+        self.assertEqual(self.status().args[3]["energy_source_status"], "unavailable")
+        self.sources["sensor.energy"]["state"] = "0"
+        self.scan(8)
+        self.assertEqual(self.status().args[3]["energy_source_status"], "available")
+        self.config["energy_sensor"] = ""
+        self.scan(9)
+        self.assertEqual(self.status().args[3]["energy_source_status"], "not_configured")
+
     def test_delayed_start_clears_false_capture_without_learning_and_then_starts_fresh(self):
         before_runs = self.database["instances"]["1"].get("runs", 0)
         self.config["state_sensor"] = "sensor.operation"

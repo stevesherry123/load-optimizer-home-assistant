@@ -26,7 +26,7 @@ except ImportError:  # Running as /app/main.py in the Home Assistant container.
     from costing import TariffDataUnavailable, non_energy_cost_breakdown, normalize_tariff_periods, operational_overnight_window, overlay_price_window, recommend_cycle, tariff_periods_from_entity
     from observability import EventEngine, configure_logging as configure_event_logging
 
-APP_VERSION = "1.10.1"
+APP_VERSION = "1.10.2"
 HEARTBEAT_INTERVAL_SECONDS = 300
 FULL_REPUBLISH_INTERVAL_SECONDS = 900
 LAST_HEARTBEAT_AT: datetime | None = None
@@ -2643,6 +2643,12 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
     energy = numeric_state(energy_entity)
     if power is not None and power < 0:
         power = None
+    if energy is not None and energy < 0:
+        energy = None
+    energy_source_status = (
+        "not_configured" if not config["energy_sensor"] else
+        "unavailable" if energy is None else "available"
+    )
     operation_state_finished = operation_state_indicates_cycle_complete(device_state_entity)
     delayed_start = str((device_state_entity or {}).get("state") or "").strip().casefold() in {
         "delayedstart", "delayed_start", "bsh.common.enumtype.operationstate.delayedstart",
@@ -2806,6 +2812,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         "friendly_name": f"{name} Optimizer Status", "icon": "mdi:progress-wrench",
         "power_sensor": config["power_sensor"] or None, "energy_sensor": config["energy_sensor"] or None,
         "health_status": "configuration_required" if not configured else "power_source_unavailable" if power is None else "configured",
+        "energy_source_status": energy_source_status,
         "cycle_state": cycle_state,
         "capture_learning_excluded": bool(instance.get("capture_power_gap")),
         "power_source_outage_minutes": outage_minutes,

@@ -45,6 +45,7 @@ def cards(value):
 async def main():
     styles = []
     scheduling_templates = []
+    measurement_templates = []
     dt_util.set_default_time_zone(ZoneInfo("Europe/London"))
     with TemporaryDirectory() as directory:
         hass = HomeAssistant(directory)
@@ -114,6 +115,31 @@ async def main():
             rendered = template.async_render(parse_result=False)
             assert "Scheduling status is unavailable" in rendered
             print(f"{path}: scheduling reasons, native timer, cooldowns, timezone and older-version fallback passed")
+            content = next(card["content"] for card in tiles if card.get("title") == "Last measured cycle")
+            measurement_templates.append(content)
+            template = Template(content, hass)
+            profile = "sensor.load_optimizer_1_last_profile"
+            finish = "sensor.load_optimizer_1_last_finish"
+            discarded = "sensor.load_optimizer_1_last_discarded_cycle"
+            appliance = "sensor.load_optimizer_1_status"
+            assert "No cycle has been accepted" in template.async_render(parse_result=False)
+            hass.states.async_set(finish, "2026-12-01T02:57:01+00:00")
+            measurement = {"program": "Eco50", "runtime_minutes": 266.2, "energy_kwh": .8778,
+                           "energy_source": "power_profile", "energy_sensor_delta_kwh": .901}
+            hass.states.async_set(profile, "ready", measurement)
+            rendered = template.async_render(parse_result=False)
+            assert "Counter verification was not recorded" in rendered and "0.901" not in rendered
+            hass.states.async_set(profile, "ready", {**measurement, "energy_sensor_status": "midnight_reset"})
+            hass.states.async_set(discarded, "ready", {"finish": "2026-12-01T03:10:00+00:00",
+                                                      "exclusion_reason": "power_source_gap_during_cycle"})
+            hass.states.async_set(appliance, "ready", {"energy_source_status": "unavailable"})
+            rendered = template.async_render(parse_result=False)
+            for expected in ("0.8778 kWh from plug power readings", "0.901 kWh across a midnight reset",
+                             "currently unavailable", "Newer capture excluded from learning", "Power source gap during cycle"):
+                assert expected in rendered, (path, expected, rendered)
+            for entity in (profile, finish, discarded, appliance):
+                hass.states.async_remove(entity)
+            print(f"{path}: measured cycle, legacy counter and newer exclusion cases passed")
         learning = yaml.safe_load((ROOT / "homeassistant/dashboards/full/dishwasher_learning_insights.yaml").read_text())
         learning_cards = learning["views"][0]["sections"][0]["cards"]
         programs = [dict(program=name, runs=3, expected_runtime_minutes=45,
@@ -137,6 +163,7 @@ async def main():
             print(f"{title}: empty, one-row and multi-row tables render contiguously")
     assert styles[0] == styles[1], "Public and full dashboards must compare prices identically"
     assert scheduling_templates[0] == scheduling_templates[1], "Scheduling explanations must match across dashboards"
+    assert measurement_templates[0] == measurement_templates[1], "Measurement explanations must match across dashboards"
 
 
 asyncio.run(main())
