@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.10.1
+
+- Add a standalone Python tool to compare a saved cycle quote with electricity
+  cost reconstructed from captured power and tariff intervals.
 
 - Recover a missing active programme from the matching confirmed native start,
   with bounded capture/start timing and persisted identity evidence. Never use
