@@ -65,6 +65,15 @@ class OvernightPlanningTests(unittest.TestCase):
         self.assertFalse(coverage["complete"])
         self.assertEqual(coverage["reason"], "overnight_search_horizon_incomplete")
 
+    def test_morning_search_horizon_reaches_next_night_before_planning(self):
+        self.now = datetime(2026, 12, 2, 7, 38, tzinfo=timezone.utc)
+        self.config["cost_search_hours"] = 18
+        coverage = self.check(self.periods(self.now, self.now + timedelta(hours=48)))
+        self.assertEqual(coverage["search_shortfall_minutes"], 322)
+        self.assertEqual(coverage["search_ready_at"], "2026-12-02T13:00:00+00:00")
+        self.now = self.now.replace(hour=16, minute=0)
+        self.assertTrue(self.check(self.periods(self.now, self.now + timedelta(hours=30)))["complete"])
+
     def test_disabled_long_programmes_do_not_extend_coverage(self):
         self.policies[1]["allow_normal_recommendation"] = False
         coverage = self.check(self.periods(self.now, self.now + timedelta(hours=17)))
