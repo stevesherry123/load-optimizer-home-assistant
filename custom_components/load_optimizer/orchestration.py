@@ -95,7 +95,7 @@ REASON_MESSAGES = {
     "door_not_opened_since_last_cycle": "Waiting for the dishwasher to be loaded: the door has not opened since the last wash.",
     "overnight_recommendation_not_ready": "Waiting for a fully priced, eligible overnight programme.",
     "overnight_tariff_coverage_incomplete": "Waiting for prices covering the whole overnight search and possible cycle finishes before choosing a start time.",
-    "overnight_search_horizon_incomplete": "The configured search horizon does not cover the overnight window. Increase the search hours to compare the whole night.",
+    "overnight_search_horizon_incomplete": "The currently configured search hours do not yet cover the overnight window.",
     "confidence_below_threshold": "The overnight programme's learning confidence is below the allowed threshold.",
     "negative_price_confidence_below_threshold": "The free/negative-price programme's learning confidence is below the allowed threshold.",
     "negative_price_recommendation_not_ready": "Waiting for a fully priced programme explicitly allowed for free/negative-price runs.",
@@ -1826,6 +1826,30 @@ class NativeOrchestrator:
         eligible_after = readiness.get("retry_eligible_after")
         if mode == "overnight" and (eligible := self._overnight_eligible_after()) and now < eligible:
             eligible_after = eligible.isoformat()
+        overnight = self._recommendation("overnight")
+        coverage = overnight.attributes.get("overnight_planning_coverage") if overnight else None
+        if not isinstance(coverage, dict):
+            coverage = {}
+        horizon_reason = "overnight_search_horizon_incomplete"
+        if mode == "overnight" and horizon_reason in readiness["blockers"]:
+            horizon_message = messages[horizon_reason]
+            ready_at = self._parse_datetime(coverage.get("search_ready_at"))
+            eligible_at = self._parse_datetime(eligible_after)
+            if (not request and self.state.get("auto_mode_enabled")
+                    and ready_at and eligible_at and now < eligible_at and ready_at <= eligible_at):
+                planning_time = dt_util.as_local(eligible_at).strftime("%d %b at %H:%M %Z")
+                horizon_message = f"The search window will reach the overnight period by the next automatic planning time, {planning_time}."
+            elif coverage.get("search_shortfall_minutes") and "search_hours" in coverage:
+                horizon_message = (
+                    f"The {coverage['search_hours']}-hour search is "
+                    f"{coverage['search_shortfall_minutes']} minutes short of covering the overnight window."
+                )
+            if reason == horizon_reason:
+                summary = horizon_message
+            blocker_messages = [horizon_message if code == horizon_reason else explain_reason(code)
+                                for code in readiness["blockers"]]
+        else:
+            blocker_messages = readiness["blocker_messages"]
         return {
             "state": state, "mode": mode, "reason_code": reason, "summary": summary,
             "action_required": action_required,
@@ -1844,8 +1868,7 @@ class NativeOrchestrator:
             "late_finish": request.get("late_finish", False),
             "plan_reason": request.get("plan_reason"),
             "queued_cost_pence": request.get("cost_pence"),
-            "overnight_planning_coverage": (self._recommendation("overnight").attributes.get("overnight_planning_coverage", {})
-                                            if self._recommendation("overnight") else {}),
+            "overnight_planning_coverage": coverage,
             "plan_freeze_minutes": OVERNIGHT_PLAN_FREEZE_MINUTES,
             "last_replanned_at": request.get("replanned_at"),
             "recommended_program": attributes.get("program"),
@@ -1853,7 +1876,7 @@ class NativeOrchestrator:
             "confidence": attributes.get("confidence"),
             "confidence_threshold": self._confidence_threshold(),
             "blockers": readiness["blockers"], "warnings": readiness["warnings"],
-            "blocker_messages": readiness["blocker_messages"],
+            "blocker_messages": blocker_messages,
             "warning_messages": readiness["warning_messages"],
             "automatic_eligible_after": eligible_after,
             "last_automatic_request": self.state.get(last_request_key),

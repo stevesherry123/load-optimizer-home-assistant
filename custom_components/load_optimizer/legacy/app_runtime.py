@@ -1078,13 +1078,18 @@ def overnight_planning_coverage(config: dict, summaries: list[dict], policies: l
     end = window_end + timedelta(minutes=max(runtimes, default=0))
     if latest:
         end = min(end, latest)
-    search_complete = now + timedelta(hours=config["cost_search_hours"]) >= min(window_end, latest or window_end)
+    search_hours = config["cost_search_hours"]
+    search_end = now + timedelta(hours=search_hours)
+    required_search_end = min(window_end, latest or window_end)
+    search_complete = search_end >= required_search_end
     result = {"complete": False, "window_start": window_start.isoformat(),
               "window_end": window_end.isoformat(), "required_start": start.isoformat(),
               "required_end": end.isoformat(), "search_complete": search_complete,
               "reason": "overnight_tariff_coverage_incomplete"}
     if not search_complete:
-        result["reason"] = "overnight_search_horizon_incomplete"
+        result.update(reason="overnight_search_horizon_incomplete", search_hours=search_hours,
+                      search_ready_at=(required_search_end - timedelta(hours=search_hours)).isoformat(),
+                      search_shortfall_minutes=math.ceil((required_search_end - search_end).total_seconds() / 60))
         return result
     if start >= min(window_end, latest or window_end) or not runtimes:
         return result
