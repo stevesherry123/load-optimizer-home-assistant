@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from types import MappingProxyType
 from unittest.mock import patch
 
@@ -18,6 +19,7 @@ from legacy.app_runtime import (
     bool_option,
     compact_profile_data,
     current_tariff_period,
+    cycle_counter_delta,
     datetime_from_entity_state,
     instance_config,
     instance_configs,
@@ -1448,7 +1450,7 @@ class InstanceMonitoringTests(unittest.TestCase):
 
     @patch("legacy.app_runtime.publish_entity")
     @patch("legacy.app_runtime.source_state")
-    def test_profile_energy_survives_daily_counter_reset(self, source, _publish):
+    def test_profile_energy_survives_unverified_counter_reset(self, source, _publish):
         self.config["finish_delay"] = 1
         readings = {"power": "0", "energy": "0.1", "program": "Eco"}
         source.side_effect = lambda _token, entity_id: {
@@ -1475,7 +1477,30 @@ class InstanceMonitoringTests(unittest.TestCase):
         last = database["instances"]["1"]["last_cycle"]
         self.assertEqual(last["energy_kwh"], 0.75)
         self.assertEqual(last["energy_source"], "power_profile")
-        self.assertEqual(last["energy_sensor_delta_kwh"], 0.0)
+        self.assertIsNone(last["energy_sensor_delta_kwh"])
+        self.assertEqual(last["energy_sensor_status"], "unverified_reset")
+
+    def test_cycle_counter_recovers_a_reset_at_local_midnight(self):
+        # British Summer Time midnight is 23:00 UTC.
+        start = datetime(2026, 7, 1, 22, 58, tzinfo=timezone.utc)
+        finish = start + timedelta(minutes=5)
+        samples = [
+            {"offset_seconds": 60, "energy_kwh": 1.44},
+            {"offset_seconds": 125, "energy_kwh": 0},
+            {"offset_seconds": 240, "energy_kwh": .4},
+        ]
+        zone = ZoneInfo("Europe/London")
+        self.assertEqual(cycle_counter_delta(start, finish, .985, .446, samples, zone),
+                         (.901, "midnight_reset"))
+        self.assertEqual(cycle_counter_delta(start, finish, .985, .446, samples, timezone.utc),
+                         (None, "unverified_reset"))
+
+        samples[1]["energy_kwh"] = None
+        self.assertEqual(cycle_counter_delta(start, finish, .985, .446, samples, zone),
+                         (None, "missing_or_invalid_reading"))
+        samples[1]["energy_kwh"] = .01
+        self.assertEqual(cycle_counter_delta(start, finish, .985, .446, samples, zone),
+                         (None, "unverified_reset"))
 
     @patch("legacy.app_runtime.publish_entity")
     @patch("legacy.app_runtime.source_state")

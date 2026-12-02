@@ -26,7 +26,7 @@ except ImportError:  # Running as /app/main.py in the Home Assistant container.
     from costing import TariffDataUnavailable, non_energy_cost_breakdown, normalize_tariff_periods, operational_overnight_window, overlay_price_window, recommend_cycle, tariff_periods_from_entity
     from observability import EventEngine, configure_logging as configure_event_logging
 
-APP_VERSION = "1.10.1"
+APP_VERSION = "1.10.2"
 HEARTBEAT_INTERVAL_SECONDS = 300
 FULL_REPUBLISH_INTERVAL_SECONDS = 900
 LAST_HEARTBEAT_AT: datetime | None = None
@@ -753,13 +753,49 @@ def normalise_program(value: object) -> str:
 
 
 def profile_sample(start: datetime, now: datetime, power: float | None, energy: float | None) -> dict:
-    sample = {
+    return {
         "offset_seconds": max(0, round((now - start).total_seconds())),
         "power_w": round(power, 3) if power is not None else None,
+        "energy_kwh": round(energy, 6) if energy is not None else None,
     }
-    if energy is not None:
-        sample["energy_kwh"] = round(energy, 6)
-    return sample
+
+
+def cycle_counter_delta(
+    start: datetime,
+    finish: datetime,
+    start_energy: float | None,
+    finish_energy: float | None,
+    profile: list[dict],
+    zone: timezone | ZoneInfo,
+) -> tuple[float | None, str]:
+    """Sum counter increments, accepting only an observed zero near local midnight."""
+    points = [(start, start_energy)]
+    duration = (finish - start).total_seconds()
+    for sample in profile:
+        if "energy_kwh" in sample and 0 < sample["offset_seconds"] < duration:
+            points.append((start + timedelta(seconds=sample["offset_seconds"]), sample["energy_kwh"]))
+    points.append((finish, finish_energy))
+    if any(numeric_state({"state": value}) is None or float(value) < 0 for _, value in points):
+        return None, "missing_or_invalid_reading"
+
+    total = 0.0
+    reset_dates = set()
+    # Capture polls roughly once a minute. A wider gap cannot locate the reset
+    # closely enough to use the preceding reading as the old day's total.
+    tolerance = timedelta(minutes=5)
+    for (previous_time, previous), (current_time, current) in zip(points, points[1:]):
+        previous, current = float(previous), float(current)
+        if current >= previous:
+            total += current - previous
+            continue
+        local = current_time.astimezone(zone)
+        midnight = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        if (current != 0 or local.date() in reset_dates
+                or not midnight <= current_time <= midnight + tolerance
+                or not timedelta(0) <= current_time - previous_time <= tolerance):
+            return None, "unverified_reset"
+        reset_dates.add(local.date())
+    return round(total, 4), "midnight_reset" if reset_dates else "monotonic"
 
 
 def normalise_profile(profile: list[dict], bins: int = 20) -> list[float]:
@@ -2607,6 +2643,12 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
     energy = numeric_state(energy_entity)
     if power is not None and power < 0:
         power = None
+    if energy is not None and energy < 0:
+        energy = None
+    energy_source_status = (
+        "not_configured" if not config["energy_sensor"] else
+        "unavailable" if energy is None else "available"
+    )
     operation_state_finished = operation_state_indicates_cycle_complete(device_state_entity)
     delayed_start = str((device_state_entity or {}).get("state") or "").strip().casefold() in {
         "delayedstart", "delayed_start", "bsh.common.enumtype.operationstate.delayedstart",
@@ -2695,13 +2737,16 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
             profile_energy = (
                 None if instance.get("capture_power_gap") else profile_energy_kwh(completed_profile)
             )
-            sensor_energy = (
-                round(max(0.0, finish_energy - instance["start_energy"]), 4)
-                if finish_energy is not None and instance.get("start_energy") is not None
-                else None
+            sensor_energy, counter_status = cycle_counter_delta(
+                start, finish, instance.get("start_energy"), finish_energy, completed_profile,
+                configured_timezone(config.get("window_timezone") or config.get("tariff_timezone"), "Europe/London"),
             )
             energy_kwh = profile_energy if profile_energy is not None else sensor_energy
-            energy_source = "power_profile" if profile_energy is not None else "energy_sensor_delta"
+            energy_source = None
+            if profile_energy is not None:
+                energy_source = "power_profile"
+            elif sensor_energy is not None:
+                energy_source = "energy_sensor_delta"
             if instance.get("capture_power_gap"):
                 energy_kwh, energy_source = None, "incomplete_power_profile"
             last = {
@@ -2716,6 +2761,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
                 "energy_source": energy_source,
                 "power_source_gap": bool(instance.get("capture_power_gap")),
                 "energy_sensor_delta_kwh": sensor_energy,
+                "energy_sensor_status": counter_status if config["energy_sensor"] else "not_configured",
                 "peak_power": instance.get("peak_power", 0),
                 "sample_count": len(completed_profile),
                 "power_profile": completed_profile,
@@ -2766,6 +2812,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         "friendly_name": f"{name} Optimizer Status", "icon": "mdi:progress-wrench",
         "power_sensor": config["power_sensor"] or None, "energy_sensor": config["energy_sensor"] or None,
         "health_status": "configuration_required" if not configured else "power_source_unavailable" if power is None else "configured",
+        "energy_source_status": energy_source_status,
         "cycle_state": cycle_state,
         "capture_learning_excluded": bool(instance.get("capture_power_gap")),
         "power_source_outage_minutes": outage_minutes,
@@ -3084,6 +3131,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         "energy_kwh": last.get("energy_kwh"),
         "energy_source": last.get("energy_source"),
         "energy_sensor_delta_kwh": last.get("energy_sensor_delta_kwh"),
+        "energy_sensor_status": last.get("energy_sensor_status"),
         "sample_count": len(profile),
         "samples": [[sample["offset_seconds"], sample.get("power_w")] for sample in profile],
         "sample_format": ["offset_seconds", "power_w"],

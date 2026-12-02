@@ -4,6 +4,13 @@ The unreleased full and beta templates include a **Cycle costs** card showing
 electricity, consumables, water, wear, total cost and unconfigured assumptions.
 See [operating costs](operating-costs.md) for the calculation and configuration.
 
+The **Last measured cycle** card in the bundled and full dashboards shows the
+latest cycle accepted for learning. It identifies the source of the energy
+total and shows the optional counter reading as a cross-check. A separate line
+reports current counter availability. If a newer capture was excluded from
+learning, the card shows its timestamp and reason alongside the older result.
+The dashboard continues to label scheduled electricity costs as estimates.
+
 ## Development Scheduling Controls
 
 The unreleased full and beta dashboards show **Next wash** separately from a
