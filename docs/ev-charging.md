@@ -92,12 +92,12 @@ This advisory signal is not a charger electrical-safety interlock.
 With sufficient usable rates, the EV device shows Status `ready`, needed battery
 energy, wall energy, estimated cost and next-slot start. For a 60 kWh battery at
 40% with an 80% target and 0.9 efficiency, it needs 24 kWh into the battery and
-about 26.67 kWh from the wall. Version 1.8.0 shortens the final interval
+about 26.67 kWh from the wall. The planner shortens the final interval
 to the remaining energy estimate instead of planning a whole extra slot. It also
 uses the remaining minutes of an active tariff interval after a refresh between
 half-hour boundaries. Unpriced gaps are never filled with assumed free energy.
 
-In version 1.8.0:
+Use **Status** to interpret the result.
 
 | Result | Meaning |
 | --- | --- |
@@ -107,13 +107,32 @@ In version 1.8.0:
 | Opportunistic `waiting` | No available slots meet the ceiling. This is not a source failure. |
 | `not_ready` | Inputs are unavailable/invalid, or no usable charging opportunity exists. |
 
-**Changed signal semantics:** `ready_to_charge` now means a usable advisory plan
-exists, including required partial plans. It no longer proves the complete target
-is reachable. Use `target_reachable` separately for that assessment. `charge_now`
-is true during a selected interval even when the target has a shortfall. These
-signals describe the latest scan; they are not charger commands or precision
-start/stop timers. Review external automations that relied on the old complete-plan
-meaning before upgrading to 1.8.0.
+## Read the EV signals
+
+Open the EV device in **Settings → Devices & services → Load Optimizer**.
+Use the entity IDs assigned to that entry. In **Developer tools → States**,
+expand the Status sensor’s `plan` attribute for the detailed forecast.
+
+| Signal | Question it answers |
+| --- | --- |
+| `ready_to_charge` | Is there a useful plan, even if it falls short? |
+| `charge_now` | Does the latest scan place us inside a selected slot? |
+| `plan.target_reachable` | Can those slots supply enough energy to meet the target? |
+| `plan.shortfall_battery_kwh` | How many kWh would still be needed at the battery? |
+
+If an automation predates 1.8.0, check whether it assumes that a usable plan
+always reaches the target. Neither binary sensor confirms current flow.
+Check your charger or vehicle for actual charging.
+
+**Example with a deadline.** At 40% in a 60 kWh battery, a 60% target
+requires 12 kWh. Two hours at 5 kW draw 10 kWh from the wall. At 90% efficiency,
+9 kWh reach the battery, giving a projected 55% and a 3 kWh shortfall.
+Required mode recommends the two available hours and reports `partial`.
+
+**Example with a price ceiling.** Suppose two half-hour slots cost −2p and
+4p per kWh. With a 0p ceiling and enough room below the target, opportunistic
+mode selects only the first. At 5 kW that slot draws 2.5 kWh and earns an
+estimated 5p electricity credit. A slot at exactly 0p also qualifies.
 
 The plan exposes `planned_wall_energy_kwh`, `planned_battery_kwh`,
 `projected_battery_percent`, `shortfall_battery_kwh`, `target_reachable`, the chosen

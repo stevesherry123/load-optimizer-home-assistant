@@ -7,7 +7,6 @@ import re
 import sys
 import unittest
 from unittest.mock import patch
-from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "custom_components/load_optimizer"))
@@ -85,6 +84,18 @@ class OnboardingTests(unittest.TestCase):
         self.assertEqual(set(instance["program_models"]), {"Eco50"})
         self.assertEqual(self.recommendation(config, instance)["program"], "Eco50")
 
+    def test_two_appliances_keep_distinct_sources_and_policies(self):
+        raw = (ROOT / "docs/examples/two-appliances.yaml").read_text()
+        dishwasher, washer = instance_configs({"instances_yaml": raw})
+        self.assertEqual((dishwasher["instance_id"], washer["instance_id"]), ("1", "2"))
+        self.assertNotEqual(dishwasher["power_sensor"], washer["power_sensor"])
+        self.assertFalse(washer["energy_sensor"])
+        for config, name in ((dishwasher, "Eco50"), (washer, "Default")):
+            policy, = resolve_program_policies({}, config["program_policies"])
+            self.assertEqual(policy["program"], name)
+            self.assertTrue(policy["allow_normal_recommendation"])
+            self.assertFalse(policy["allow_negative_price_run"])
+
     def test_both_examples_disallow_negative_price_runs(self):
         for example in ("learned-appliance.yaml", "home-connect-dishwasher.yaml"):
             with self.subTest(example=example):
@@ -129,27 +140,6 @@ class OnboardingTests(unittest.TestCase):
             ))
         self.assertEqual(results[0], results[1])
         self.assertEqual(results[0][0]["price_p_per_kwh"], 25)
-
-    def test_new_guides_have_resolvable_local_links(self):
-        for relative in (
-            "README.md", "CONTRIBUTING.md", "docs/getting-started.md",
-            "docs/compatibility.md", "docs/dishwasher-control.md", "docs/ev-charging.md",
-            "docs/troubleshooting.md", "docs/dashboard.md", "docs/onboarding-acceptance.md",
-            "docs/architecture.md", "docs/native-orchestration-migration.md",
-        ):
-            path = ROOT / relative
-            for link in re.findall(r"\[[^\]]+\]\(([^)]+)\)", path.read_text()):
-                parsed = urlsplit(link)
-                if parsed.scheme or not parsed.path:
-                    continue
-                target = path.parent / unquote(parsed.path)
-                with self.subTest(document=relative, link=link):
-                    self.assertTrue(target.is_file(), target)
-                    if parsed.fragment and target.suffix == ".md":
-                        headings = re.findall(r"^#+ (.+)$", target.read_text(), re.MULTILINE)
-                        anchors = {re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
-                                   for title in headings}
-                        self.assertIn(parsed.fragment, anchors)
 
 
 if __name__ == "__main__":

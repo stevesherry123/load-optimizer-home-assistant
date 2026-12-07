@@ -33,11 +33,21 @@ integration when it becomes available in the default catalogue.
 | Active programme and operation state | Optional for basic learning. An active programme sensor separates models by programme. An operation-state sensor can improve completion detection. |
 | Dishwasher control entities | Required only for optional native remote starts. Follow the [dishwasher control guide](dishwasher-control.md). |
 
-After saving, run one complete cycle using the appliance controls. Check that
-the appliance cycle state changes to **running** and returns to **idle**, then
-check **Last measured cycle** or the last-finish and total-run sensors for a
-new completion. If the learning count stays the same, inspect **Last Discarded
-Cycle** for the reason before running another test.
+### Choose an example for a new hub
+
+| What you want to learn | Instances YAML | What to replace |
+| --- | --- | --- |
+| One washing machine | [Single appliance](examples/learned-appliance.yaml) | Power and optional energy sensors |
+| A dishwasher with named programmes | [Home Connect](examples/home-connect-dishwasher.yaml) | Appliance sensors and the exact programme name |
+| Both in one hub | [Two appliances](examples/two-appliances.yaml) | Dishwasher sources for ID 1 and washing machine power for ID 2 |
+
+Reserve ID 1 for the dishwasher if you intend to enable native control later.
+The two-appliance example uses power alone for the washing machine. After
+one cycle on each machine, check each device's own run count and programme.
+The dishwasher should learn `Eco50` if that was the programme used, and the
+washing machine should learn `Default`. Neither example requests a start.
+
+### Configure a single washing machine
 
 1. Choose load type `learned_appliance`. Create just one learned-appliance hub;
    later appliances belong in its list, not in additional hubs.
@@ -104,6 +114,12 @@ the save until it finishes or you explicitly cancel the request.
 See [troubleshooting](troubleshooting.md).
 
 ## Confirm Your First Result
+
+After saving, run one complete cycle using the appliance controls. Check that
+the appliance cycle state changes to **running** and returns to **idle**, then
+check **Last measured cycle** or the last-finish and total-run sensors for a
+new completion. If the learning count stays the same, inspect **Last Discarded
+Cycle** for the reason before running another test.
 
 For appliance ID `1`, inspect these entities in **Developer tools > States** or
 on the [small starter dashboard](dashboard.md#start-with-one-appliance):

@@ -1,10 +1,21 @@
 # Load Optimizer
 
-Plan appliance cycles and EV charging around your electricity tariff using
-existing Home Assistant entities. Learn when an appliance uses energy during a
-cycle, compare running costs, and find suitable low-cost or negative-price windows.
+Load Optimizer learns how your appliances use electricity and compares start
+times against your tariff in Home Assistant. It can schedule a compatible
+dishwasher with your permission. EV charging recommendations are advisory.
 
-[Get started](docs/getting-started.md) · [Check compatibility](docs/compatibility.md) · [Troubleshoot](docs/troubleshooting.md)
+[Five-minute setup](docs/quick-start.md) · [Compatibility](docs/compatibility.md) · [FAQ](docs/faq.md) · [All guides](docs/README.md)
+
+## How much could I save?
+
+Imagine a wash uses 0.7 kWh heating water and 0.1 kWh later. At 30p/kWh
+throughout, electricity costs 24p. Move the heating phase to 10p/kWh and
+leave the rest at 30p/kWh, and the same wash costs 10p. That's a **14p
+saving** in this example. Your result depends on when your appliance draws
+power and which prices are available inside your window.
+
+[View real dashboard examples](docs/gallery.md) · [See how scheduling works](docs/how-it-works.md) or
+[set up the starter dashboard](docs/dashboard.md#start-with-one-appliance).
 
 ## What's new in 1.10.3
 
@@ -166,23 +177,6 @@ repository installation from inclusion in HACS's default catalogue.
 
 ## Documentation
 
-- [Installation and configuration](docs/getting-started.md)
-- [Compatibility and supported control targets](docs/compatibility.md)
-- [Optional Home Connect dishwasher control](docs/dishwasher-control.md)
-- [Advisory EV planning and input examples](docs/ev-charging.md)
-- [Dashboards, manual starts and scheduling explanations](docs/dashboard.md)
-- [Operating costs and extra runs](docs/operating-costs.md)
-- [How forecasts learn from completed cycles](docs/estimation-replay.md)
-- [Troubleshooting and support checklist](docs/troubleshooting.md)
-- [Migration from the retired add-on](docs/migration-addon-to-integration.md)
-- [Release channels, HACS acceptance and statistics](docs/release-channels.md)
-- [Changelog](CHANGELOG.md) and [GitHub releases](https://github.com/stevesherry123/load-optimizer-home-assistant/releases)
-- [Privacy](docs/privacy.md) and [private vulnerability reporting](SECURITY.md)
-- [Contributing](CONTRIBUTING.md), [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md)
-
-Older design documents are historical proposals, not promises of released
-features. Use this README, the setup guide and the notes for your installed
-release when configuring the integration.
-The retired add-on and orchestration packages are no longer distributed; all
-supported learning, scheduling, recovery, and appliance controls live in the
-integration.
+Browse the [guide index](docs/README.md) for setup, daily use, troubleshooting,
+developer references and historical design notes. For changes in your installed
+version, check the [release notes](https://github.com/stevesherry123/load-optimizer-home-assistant/releases).

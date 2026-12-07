@@ -1,5 +1,7 @@
 # Optional Dashboard
 
+[Explore the dashboard gallery](gallery.md) to choose a template and see how a quote differs from a queued wash.
+
 The full and beta templates include a **Cycle costs** card showing
 electricity, consumables, water, wear, total cost and unconfigured assumptions.
 See [operating costs](operating-costs.md) for the calculation and configuration.

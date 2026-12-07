@@ -4,6 +4,19 @@ Start with the affected device's entities and attributes in **Developer tools >
 States**. Installing through HACS does not configure sources or enable starting.
 Do not work around missing data by assuming a device is safe to run.
 
+## Where to start
+
+Use the [entity reference](entities.md) to find the readings below. Work from
+the first symptom that matches your installation.
+
+| Symptom | First check | Next step |
+| --- | --- | --- |
+| The appliance ran but the count stayed flat | Did Cycle state reach running? | If no, compare live watts with the source. If yes, wait for idle and inspect [discarded captures](getting-started.md#confirm-your-first-result). |
+| A wash was learned but no time is suggested | Check Cost status | For `no_eligible_programs`, match the policy to the learned programme. Otherwise check [price coverage](#overnight-coverage-evidence). |
+| A time was suggested but the machine stayed idle | Was there a saved request? | Check [start prerequisites](#dishwasher-starts) and [earlier outcomes](#missed-overnight-starts) before requesting another wash. |
+| The wash ran but the forecast is missing | Match the capture timestamp | Check [comparison history](dashboard.md#compare-completed-washes) for a confirmed start and a matching measurement. |
+| EV charging falls short | Check the mode and ready-by time | Review [available charging slots](#ev-planning) before changing the target. |
+
 ## Configuration Review
 
 Malformed appliance YAML, duplicate IDs/keys/policies, non-finite numbers,
