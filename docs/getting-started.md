@@ -25,6 +25,20 @@ integration when it becomes available in the default catalogue.
 
 ## One Appliance: Learning And Recommendations
 
+| Source | What you need it for |
+| --- | --- |
+| Live power (W) | Required to detect and learn a cycle. Choose a sensor that changes when the appliance runs. |
+| Future tariff rates | Required for priced recommendations. Learning can begin before you configure rates. |
+| Cumulative energy (kWh) | Optional cross-check for cycle energy. If you omit it, remove the `energy_sensor` line below. |
+| Active programme and operation state | Optional for basic learning. An active programme sensor separates models by programme. An operation-state sensor can improve completion detection. |
+| Dishwasher control entities | Required only for optional native remote starts. Follow the [dishwasher control guide](dishwasher-control.md). |
+
+After saving, run one complete cycle using the appliance controls. Check that
+the appliance cycle state changes to **running** and returns to **idle**, then
+check **Last measured cycle** or the last-finish and total-run sensors for a
+new completion. If the learning count stays the same, inspect **Last Discarded
+Cycle** for the reason before running another test.
+
 1. Choose load type `learned_appliance`. Create just one learned-appliance hub;
    later appliances belong in its list, not in additional hubs.
 2. Paste the following **whole list** into **Instances YAML**. Replace the two

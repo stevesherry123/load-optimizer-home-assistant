@@ -87,13 +87,39 @@ def reconcile(data, max_gap_seconds=180):
     }
 
 
+def format_receipt(report, quote):
+    """Compare electricity costs only when the saved quote supplies a breakdown."""
+    lines = [
+        "# Cycle electricity cost",
+        "",
+        f"- Saved quote total: {report['quoted_cost_pence']:.2f}p",
+        f"- Reconstructed electricity cost: {report['captured_cost_pence']:.2f}p",
+        f"- Energy from plug power: {report['captured_kwh']:.4f} kWh",
+    ]
+    quoted_electricity = quote.get("tariff_evidence", {}).get("energy_cost_pence")
+    if quoted_electricity is not None:
+        quoted_electricity = number(quoted_electricity)
+        difference = round(report["captured_cost_pence"], 2) - round(quoted_electricity, 2)
+        lines.extend([f"- Quoted electricity cost: {quoted_electricity:.2f}p",
+                      f"- Difference in electricity cost: {difference:+.2f}p"])
+    else:
+        lines.append("- The saved quote does not identify its electricity component.")
+    if report["counter_delta_kwh"] is not None:
+        lines.append(f"- Energy counter cross-check: {report['counter_delta_kwh']:.4f} kWh")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="JSON with capture, quote and rates")
     parser.add_argument("--csv", type=Path, help="Write half-hour detail to a new file")
+    parser.add_argument("--receipt", action="store_true", help="Print a Markdown cost receipt instead of JSON")
     args = parser.parse_args()
     try:
-        report = reconcile(json.loads(args.input.read_text()))
+        data = json.loads(args.input.read_text())
+        report = reconcile(data)
+        output_text = (format_receipt(report, data["quote"]) if args.receipt
+                       else json.dumps(report, indent=2, allow_nan=False))
         if args.csv:
             with args.csv.open("x", newline="") as output:
                 writer = csv.DictWriter(output, fieldnames=report["periods"][0])
@@ -101,7 +127,7 @@ def main():
                 writer.writerows(report["periods"])
     except (KeyError, TypeError, ValueError, OSError, OverflowError) as error:
         parser.exit(1, f"Cannot reconcile cycle: {error}\n")
-    print(json.dumps(report, indent=2, allow_nan=False))
+    print(output_text)
 
 
 if __name__ == "__main__":

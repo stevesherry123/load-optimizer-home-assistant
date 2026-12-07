@@ -1603,6 +1603,22 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.scheduler.automation_explanation["automatic_eligible_after"],
                          "2026-10-25T16:00:00+00:00")
 
+    async def test_morning_horizon_explanation_distinguishes_wait_from_shortfall(self):
+        Clock.current = datetime(2026, 12, 2, 7, 38, tzinfo=timezone.utc)
+        self.scheduler.state.update(last_auto_normal_request="2026-12-01T16:00:30+00:00",
+                                    last_result="completed")
+        coverage = {"complete": False, "search_complete": False, "search_hours": 18,
+                    "search_shortfall_minutes": 322, "search_ready_at": "2026-12-02T13:00:00+00:00",
+                    "reason": "overnight_search_horizon_incomplete"}
+        entity = "sensor.load_optimizer_1_overnight_recommendation"
+        self.put(entity, "not_ready", status="not_ready", overnight_planning_coverage=coverage)
+        explanation = self.scheduler.automation_explanation
+        self.assertIn("next automatic planning time, 02 Dec at 16:00", " ".join(explanation["blocker_messages"]))
+        self.assertIsNone(self.scheduler.state["request"])
+        self.put(entity, "not_ready", status="not_ready",
+                 overnight_planning_coverage={**coverage, "search_ready_at": "2026-12-02T17:00:00+00:00"})
+        self.assertIn("322 minutes short", " ".join(self.scheduler.automation_explanation["blocker_messages"]))
+
     async def test_eligibility_after_daily_reset_reports_remaining_cooldown(self):
         self.scheduler.state["last_auto_normal_request"] = "2026-10-08T14:59:00+00:00"
         Clock.current = datetime(2026, 10, 8, 15, 1, tzinfo=timezone.utc)
