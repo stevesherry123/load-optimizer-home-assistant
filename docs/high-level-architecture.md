@@ -47,7 +47,7 @@ windows, and learned programme models.
 
 ## Development normal-wash request flow
 
-The unreleased overnight scheduling work separates permission from a priced plan:
+Overnight scheduling separates permission from a priced plan:
 
 ~~~mermaid
 flowchart TD

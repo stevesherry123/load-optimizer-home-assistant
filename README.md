@@ -4,15 +4,20 @@ Plan appliance cycles and EV charging around your electricity tariff using
 existing Home Assistant entities. Learn when an appliance uses energy during a
 cycle, compare running costs, and find suitable low-cost or negative-price windows.
 
-Version **1.10.2** adds a Last measured cycle card and accounts for energy
-counters that visibly reset around midnight. The card shows which source measured
-cycle energy and whether the optional counter corroborated it.
+[Get started](docs/getting-started.md) · [Check compatibility](docs/compatibility.md) · [Troubleshoot](docs/troubleshooting.md)
 
-Minute profiles retain short heating bursts in tariff comparisons. The richer
-forecast activates after five compatible complete captures and shows progress
-while it falls back to the existing profile. Published stable releases are the
-normal update channel. See the [dashboard guide](docs/dashboard.md) and the
-[estimation guide](docs/estimation-replay.md).
+## What's new in 1.10.3
+
+- [Compare up to 20 completed washes](docs/dashboard.md#compare-completed-washes)
+  with their original forecasts, including estimated energy and electricity cost.
+- [Investigate a missed start](docs/troubleshooting.md#missed-overnight-starts)
+  using saved request details and clearer messages about overnight search coverage.
+- [Create a Markdown cost receipt](dev/reconcile_cycle_cost.md) offline from
+  a saved quote, captured power readings and tariff intervals.
+
+Already installed? Update through HACS and restart Home Assistant. Keep your
+existing entry. Comparison history starts with new completions after the update.
+See the [changelog](CHANGELOG.md) for earlier releases.
 
 ## Stable Features
 
@@ -105,7 +110,7 @@ not automatically added to your sidebar and its example entity IDs must match
 your installation. See
 [`docs/dashboard.md`](docs/dashboard.md) for the short installation step.
 
-Version 1.5 adds an effective-dated Ofgem default-tariff benchmark. Choose the
+To display the Ofgem default-tariff benchmark, choose the
 electricity region and payment method in the integration setup or options. Load
 Optimizer checks Ofgem's official tables daily, caches the last validated
 value, and exposes it as a native sensor for the tariff chart. This is a
@@ -122,8 +127,7 @@ integration code changes require a Home Assistant restart to take effect.
 Tariff history, historical analysis, portable history import and optional AI
 summaries are included as **optional experimental features**. They are not
 required for dishwasher scheduling, and AI generation remains manually requested.
-The new automatic EV controller remains outside the public stable package. Do not enable beta updates on an installation
-that must remain on stable.
+EV planning remains advisory in the stable release.
 
 See [release channels and publication](docs/release-channels.md) for the exact
 workflow, notification process and limitations of download/installation counts.
@@ -162,15 +166,13 @@ repository installation from inclusion in HACS's default catalogue.
 
 ## Documentation
 
-The README is the front door, not the entire manual. HACS displays versioned
-README content; release notes describe each update, and the linked guides
-provide setup and troubleshooting detail.
-
 - [Installation and configuration](docs/getting-started.md)
 - [Compatibility and supported control targets](docs/compatibility.md)
 - [Optional Home Connect dishwasher control](docs/dishwasher-control.md)
 - [Advisory EV planning and input examples](docs/ev-charging.md)
 - [Dashboards, manual starts and scheduling explanations](docs/dashboard.md)
+- [Operating costs and extra runs](docs/operating-costs.md)
+- [How forecasts learn from completed cycles](docs/estimation-replay.md)
 - [Troubleshooting and support checklist](docs/troubleshooting.md)
 - [Migration from the retired add-on](docs/migration-addon-to-integration.md)
 - [Release channels, HACS acceptance and statistics](docs/release-channels.md)

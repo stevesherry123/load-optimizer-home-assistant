@@ -11,7 +11,7 @@ A recommendation and a physical start command are separate capabilities.
 | EV planning | Advisory slots and cost estimates | Battery percentage and usable-capacity entities, charge power and future tariffs. Does not switch a charger or plug. |
 | Ofgem benchmark | Great Britain regional default-tariff electricity unit rate | Region and payment method configured separately. Not a dynamic-tariff cap or a complete bill comparison. |
 | Dashboards | Optional templates | Not added automatically. Rich charts require ApexCharts Card; price colouring optionally requires card-mod. |
-| Historical analysis / import / AI summaries | Experimental tariff beta only | Not stable features. AI is not required for learning or scheduling. |
+| Historical analysis / import / AI summaries | Optional experimental features included in the stable package | AI summaries are requested manually. Learning and scheduling work without AI. |
 
 Home Assistant 2026.10.2 or later is the declared minimum. Automated checks use
 that version and pinned HA 2026.11.1, covering imports, onboarding, restart,

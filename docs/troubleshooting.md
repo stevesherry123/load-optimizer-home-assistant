@@ -122,7 +122,30 @@ the integration/device page, review the contents and share only redacted data.
 Use [private reporting](../SECURITY.md) for suspected security problems. Never
 attach tokens, full configuration, private backups or unreviewed screenshots.
 
-## Overnight coverage evidence (1.8.1)
+## Missed overnight starts
+
+In **Developer tools > States**, open the dishwasher orchestration status.
+Check `last_result` and `last_reason` for the latest outcome. For an earlier
+wash, match the timestamp in `run_history`, which holds the last ten outcomes.
+
+If the reason is `authorised_window_closed`, the window ended without a
+confirmed start. This alone cannot tell you whether a command was sent.
+Open that entry's `evidence` and check the available fields.
+
+- Compare `window_start` and `window_end` with the planned `start` and
+  `finish`. A planned start alone does not prove the appliance ran.
+- Check `request_state`, `waiting_reason` and `door_blocked_start` against
+  the schedule events and Home Connect history at the same time.
+- Check the dishwasher is idle before requesting another wash. Expired
+  permission does not carry over. Older outcomes may lack this evidence.
+
+## Overnight coverage evidence
+
+If the search will reach the window by the displayed automatic planning time,
+check again then. If a shortfall remains, review the configured search length
+and the minutes shown before changing tariff sources. Extending the search
+cannot supply missing prices.
+
 
 The overnight recommendation reports its required start/end and `covered_until`.
 A failed coverage check may also report `coverage_issue`: `gap` (with
@@ -139,7 +162,7 @@ Old events without this evidence remain readable; they cannot prove the exact
 source gap retrospectively. Use the record from a recurrence alongside provider
 startup and rate history before assigning a root cause.
 
-### Ofgem benchmark refresh failures
+## Ofgem benchmark refresh failures
 
 From 1.9.0, a failed refresh exposes a bounded error_detail and next_retry_at.
 Retries start after 15 minutes and back off to at most six hours; the hold survives

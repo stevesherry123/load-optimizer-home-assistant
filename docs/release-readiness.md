@@ -1,4 +1,8 @@
-# 1.8.0 advisory EV and dashboard release
+# Historical release checks
+
+For current changes see the [changelog](../CHANGELOG.md). The records below describe earlier releases.
+
+## 1.8.0 advisory EV and dashboard release
 
 This main-branch release adds the independent required/opportunistic advisory
 planner from PR #26 and the shareable Dashboard V2 branch. No charger adapter,
@@ -22,7 +26,7 @@ commissioning or automatic-control acceptance is claimed.
 The 1.7.0 dishwasher evidence and its remaining estimation/coverage follow-up
 below remain applicable. Version 1.7.0 and all older tags are immutable.
 
-# 1.7.0 public release record
+## 1.7.0 public release record
 
 Development is consolidated on `main`. The public feature scope is dependable
 dishwasher scheduling, configured operating costs and readable controls, alongside

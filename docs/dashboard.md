@@ -1,6 +1,6 @@
 # Optional Dashboard
 
-The unreleased full and beta templates include a **Cycle costs** card showing
+The full and beta templates include a **Cycle costs** card showing
 electricity, consumables, water, wear, total cost and unconfigured assumptions.
 See [operating costs](operating-costs.md) for the calculation and configuration.
 
@@ -11,16 +11,31 @@ reports current counter availability. If a newer capture was excluded from
 learning, the card shows its timestamp and reason alongside the older result.
 The dashboard continues to label scheduled electricity costs as estimates.
 
-The dishwasher orchestration status exposes `cycle_comparison_history` in
-Developer Tools. It retains up to 20 new completions across restarts. Each entry
-shows the matched start forecast and available cycle measurements. Missing values
-mean the corresponding proof or measurement was unavailable. Quoted electricity
-cost is an estimate. Use the [offline cost comparison tool](../dev/reconcile_cycle_cost.md)
+## Compare completed washes
+
+Open **Developer tools > States**, find the dishwasher orchestration status
+(usually `sensor.load_optimizer_1_orchestration_status`) and expand
+`cycle_comparison_history`. No dashboard edit is needed. The newest entry
+comes first. Up to 20 completions survive restarts.
+
+1. Identify the wash by `capture_started_at` and programme.
+2. Compare `forecast.energy_kwh` with `measurement.energy_kwh`. Check
+   `energy_source` before comparing the result with a plug counter.
+3. Compare the planned `forecast.finish` with `measurement.finish`.
+   `completion_recorded_at` is when the integration logged the result.
+
+A missing forecast means the integration could not match a confirmed start.
+Missing measurements are unknown, never zero. The Last measured cycle card
+can show an older wash if the latest capture was excluded from learning.
+
+The forecast's `electricity_cost_pence` covers electricity alone.
+`quoted_cost_pence` can include other configured costs. Both are estimates.
+The history alone cannot reconstruct the bill. Use the [offline cost comparison tool](../dev/reconcile_cycle_cost.md)
 with captured power and tariff data to reconstruct observed electricity cost.
 
-## Development Scheduling Controls
+## Scheduling Controls
 
-The unreleased full and beta dashboards show **Next wash** separately from a
+The full and beta dashboards show **Next wash** separately from a
 recommendation. The beta dashboard provides **Schedule one wash**, **Start now**
 and **Cancel pending schedule**, plus an advanced selected-programme start.
 The full dashboard exposes the same native actions in Scheduler Controls.
@@ -147,7 +162,7 @@ events are bounded to the most recent 20 and stored with the native controls,
 so diagnosis does not depend on Recorder being enabled for optimizer sensors.
 Existing history is not reconstructed or guessed during an upgrade.
 
-The next unreleased explanation update distinguishes the dishwasher's own
+The scheduling explanation distinguishes the dishwasher's own
 delayed-start timer from a wash in progress. A separate optimizer request, if
 present, is still displayed; the explanation does not cancel or modify it.
 Automatic programme cooldowns list their next eligible home-time dates. These
@@ -221,7 +236,7 @@ the repeated hour. The 24h/48h labels mean one/two tariff calendar days.
 
 ## Power Up Prices On The Chart
 
-The next unreleased full-dashboard template plots **Effective import price**
+The full-dashboard template plots **Effective import price**
 from `sensor.load_optimizer_1_current_energy_price`'s `chart_price_periods`
 attribute. Verified configured Power Up intervals appear at zero, including
 future events and events that start partway through a tariff slot. The chart

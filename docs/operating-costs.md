@@ -1,7 +1,6 @@
 # Total Cost And Extra-Run Benefit
 
-This describes the unreleased development build. It is not an installed update
-or a published release.
+See [dishwasher controls](dishwasher-control.md) for permissions and safety checks.
 
 ## Normal Washing And Extra Runs
 

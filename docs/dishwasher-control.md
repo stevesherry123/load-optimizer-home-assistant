@@ -101,7 +101,7 @@ Replace the button IDs if your registered IDs differ.
 
 The schedule and start-now scripts hand programme selection to the optimiser,
 using eligible learned programmes rather than the manual override selection.
-An active native controller is required. In the unreleased development build,
+An active native controller is required.
 **Schedule dishwasher** persists permission for one wash even when a priced plan
 is not yet available. Missing prices produce a Home Assistant notification; when
 complete data returns, planning resumes inside the original window. A cancelled
@@ -137,8 +137,8 @@ Promotional events do not automatically alter tariff prices or enrol you in an
 offer. Free/negative scheduling needs usable zero/negative rates or an explicit
 special-price overlay. Water, detergent and wear can outweigh electricity
 credits; a negative electricity estimate is not guaranteed whole-cycle profit.
-The unreleased development build requires strictly positive whole-cycle net
-benefit for extra runs. See [operating costs](operating-costs.md) for the cost
+An extra run requires strictly positive whole-cycle net
+benefit. See [operating costs](operating-costs.md) for the cost
 fields, zero-return behaviour and dashboard breakdown.
 
 To stop automatic scheduling, turn both modes off and cancel queued requests
@@ -155,7 +155,7 @@ to clear the hold. This does not stop an active wash.
 For waiting or failed starts, see [troubleshooting](troubleshooting.md). Never
 remove safety or missing-data checks to force a request through.
 
-### Overnight Window (Unreleased Development Build)
+### Overnight Window
 
 The dishwasher device exposes **Overnight Start**
 (`time.load_optimizer_1_overnight_start`) and **Dishes Ready By**
@@ -179,4 +179,4 @@ short pre-start freeze; a final source and window check also runs before command
 Normal wash permission takes priority over separately enabled opportunistic runs.
 Scheduling again while a normal request exists retains the same wash and window.
 
-These changes are development work, not an installed or published update.
+See [missed overnight starts](troubleshooting.md#missed-overnight-starts) to investigate an expired request.
