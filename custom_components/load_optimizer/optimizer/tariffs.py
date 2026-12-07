@@ -793,6 +793,7 @@ def summarize_decision(
             "energy_cost_pence": candidate["energy_cost_pence"],
             "non_energy_cost_pence": candidate["non_energy_cost_pence"],
             "period_count": len(breakdown),
+            "energy_kwh": round(sum(period["energy_kwh"] for period in breakdown), 6),
             "periods": breakdown[:QUOTE_TARIFF_PERIOD_LIMIT],
         }
     return {

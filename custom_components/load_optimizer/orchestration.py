@@ -23,7 +23,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.json import load_json_object
 
 from .const import DOMAIN
-from .legacy.app_runtime import APP_VERSION, schedule_constraints
+from .legacy.app_runtime import APP_VERSION, confirmed_capture_program, schedule_constraints
 from .legacy.costing import (
     QUOTE_TARIFF_OVERRIDE_SOURCES, QUOTE_TARIFF_PERIOD_LIMIT,
     operational_overnight_window, parse_clock,
@@ -66,6 +66,7 @@ CONTROL_DEFAULTS: dict[str, Any] = {
     "last_auto_normal_request": None,
     "last_completed_capture_start": None,
     "run_history": [],
+    "cycle_comparison_history": [],
     "schedule_events": [],
     "shadow_decision": None,
 }
@@ -308,11 +309,17 @@ class NativeOrchestrator:
         window_start = self._parse_datetime(request["window_start"])
         window_end = self._parse_datetime(request["window_end"])
         if now >= window_end:
+            expiry_evidence = {key: request[key] for key in (
+                "window_start", "window_end", "latest_finish_utc", "waiting_reason",
+                "start", "finish", "door_blocked_start",
+            ) if key in request}
+            expiry_evidence["request_state"] = self.state.get("execution_status")
             await self._async_dismiss_normal_attention(request)
             self.state["request"] = None
             self.state["door_opened_since_last_cycle"] = False
             await self._async_outcome("expired", request["mode"], request.get("program"),
-                                      "authorised_window_closed", "The dishwasher start window closed without a confirmed start.")
+                                      "authorised_window_closed", "The dishwasher start window closed without a confirmed start.",
+                                      evidence=expiry_evidence)
             return True
         deadline = self._capture_request_deadline(request, now)
         if deadline and deadline <= now:
@@ -850,7 +857,10 @@ class NativeOrchestrator:
                 return None
             rows.append({"start": first.isoformat(), "end": last.isoformat(), "rate_source": source, **values})
             previous_end = last
-        return {"period_count": count, "periods": rows, **{key: evidence[key] for key in cost_keys}}
+        totals = {key: evidence[key] for key in cost_keys}
+        if finite(evidence.get("energy_kwh")) and evidence["energy_kwh"] >= 0:
+            totals["energy_kwh"] = evidence["energy_kwh"]
+        return {"period_count": count, "periods": rows, **totals}
 
     async def async_cancel(self) -> None:
         """Cancel a pending native request."""
@@ -1412,6 +1422,58 @@ class NativeOrchestrator:
             return "door_not_opened_since_last_cycle"
         return None
 
+    def _record_cycle_comparison(self, capture_started_at: datetime, now: datetime) -> None:
+        measurement = None
+        measured_start = capture_started_at
+        for suffix in ("last_profile", "last_discarded_cycle"):
+            sensor = self.hass.states.get(f"sensor.load_optimizer_1_{suffix}")
+            attrs = sensor.attributes if sensor and sensor.state == "ready" else {}
+            start = self._parse_datetime(attrs.get("start"))
+            finish = self._parse_datetime(attrs.get("finish"))
+            if not start or not finish or not start <= finish <= now:
+                continue
+            if not timedelta(0) <= capture_started_at - start <= timedelta(seconds=30):
+                continue
+            measured_start = start
+            measurement = {key: attrs.get(key) for key in (
+                "program", "finish", "runtime_minutes", "energy_kwh", "energy_source",
+                "energy_sensor_delta_kwh", "energy_sensor_status", "exclusion_reason",
+            )}
+            break
+        snapshot = self.state.get("last_start_decision_snapshot") or {}
+        identity = confirmed_capture_program({
+            "instance_id": "1",
+            "program_execution_evidence": {
+                "attempt": self.state.get("last_attempt"),
+                "snapshot": snapshot,
+                "history": self.state.get("run_history") or [],
+            },
+        }, measured_start, now)
+        forecast = None
+        if identity and (not measurement or measurement["program"] in (identity["program"], "unknown", None)):
+            request = snapshot["request"]
+            quote = request.get("recommendation_quote") or {}
+            tariff = quote.get("tariff_evidence") or {}
+            periods = tariff.get("periods") or []
+            forecast_energy = tariff.get("energy_kwh")
+            if forecast_energy is None and periods and len(periods) == tariff.get("period_count"):
+                forecast_energy = round(sum(row["energy_kwh"] for row in periods), 6)
+            forecast = {
+                "program": identity["program"], "mode": request.get("mode"),
+                "start": request.get("start"), "finish": request.get("finish"),
+                "quoted_cost_pence": quote.get("estimated_cost_pence"),
+                "electricity_cost_pence": tariff.get("energy_cost_pence"),
+                "energy_kwh": forecast_energy,
+                "attempt": identity["attempt"], "build_version": snapshot.get("build_version"),
+            }
+        history = self.state.get("cycle_comparison_history") or []
+        self.state["cycle_comparison_history"] = [{
+            "capture_started_at": measured_start.isoformat(),
+            "completion_recorded_at": now.isoformat(),
+            "forecast": forecast,
+            "measurement": measurement,
+        }, *history[:19]]
+
     async def _async_record_cycle_end(self, capture_started_at: datetime) -> None:
         last_capture = self._parse_datetime(self.state.get("last_completed_capture_start"))
         if last_capture is not None and capture_started_at <= last_capture:
@@ -1437,6 +1499,7 @@ class NativeOrchestrator:
             await self._async_save()
             self._publish()
             return
+        self._record_cycle_comparison(capture_started_at, now)
         self.state.update(
             {
                 "request": None,
@@ -1465,6 +1528,8 @@ class NativeOrchestrator:
         program: str | None,
         reason: str,
         message: str,
+        *,
+        evidence: dict | None = None,
     ) -> None:
         now = datetime.now(timezone.utc)
         self.state.update(
@@ -1487,6 +1552,7 @@ class NativeOrchestrator:
                 "program": program,
                 "result": result,
                 "reason": reason,
+                **({"evidence": evidence} if evidence else {}),
             },
         )
         self.state["run_history"] = history[:10]
