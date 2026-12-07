@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 SOURCE = Path(__file__).resolve().parents[1] / "custom_components/load_optimizer/orchestration.py"
 sys.path.insert(0, str(SOURCE.parent))
-from legacy.app_runtime import APP_VERSION, schedule_constraints
+from legacy.app_runtime import APP_VERSION, confirmed_capture_program, schedule_constraints
 from legacy.costing import (QUOTE_TARIFF_OVERRIDE_SOURCES, QUOTE_TARIFF_PERIOD_LIMIT,
                             recommend_cycle, operational_overnight_window, parse_clock)
 
@@ -28,6 +28,7 @@ namespace = {
     "Any": object, "Callable": object, "HomeAssistant": object, "ConfigEntry": object,
     "OrchestrationMigration": object, "Event": object, "callback": lambda fn: fn,
     "schedule_constraints": schedule_constraints, "APP_VERSION": APP_VERSION,
+    "confirmed_capture_program": confirmed_capture_program,
     "operational_overnight_window": operational_overnight_window, "parse_clock": parse_clock,
     "QUOTE_TARIFF_OVERRIDE_SOURCES": QUOTE_TARIFF_OVERRIDE_SOURCES,
     "QUOTE_TARIFF_PERIOD_LIMIT": QUOTE_TARIFF_PERIOD_LIMIT,
@@ -329,6 +330,7 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
         await restored.async_evaluate()
         self.assertIsNone(restored.state["request"])
         self.assertEqual(restored.state["last_reason"], "authorised_window_closed")
+        self.assertEqual(restored.state["run_history"][0]["evidence"]["window_end"], request["window_end"])
         self.assertEqual(restored.automation_explanation["state"], "expired")
         self.assertIsNone(restored.automation_explanation["queued_start"])
         self.assertFalse(restored.automation_explanation["permission_active"])
@@ -1579,6 +1581,36 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
         await self.scheduler._async_record_cycle_end(Clock.current)
         self.assertEqual(self.scheduler.state["last_result"], "completed")
         self.assertNotIn("capture_had_reported_run", self.scheduler.state)
+
+    async def test_cycle_comparison_keeps_matching_forecast_and_measurement_once(self):
+        start = Clock.current - timedelta(hours=1)
+        attempt = (start - timedelta(seconds=20)).isoformat()
+        request = {"program": "Eco50", "mode": "automatic", "start": attempt,
+                   "finish": Clock.current.isoformat(), "recommendation_quote": {
+                       "estimated_cost_pence": 25, "tariff_evidence": {
+                           "energy_cost_pence": 24, "energy_kwh": .9, "period_count": 9,
+                       }}}
+        self.scheduler.state.update(last_attempt=attempt, capture_had_reported_run=True,
+                                    last_start_decision_snapshot={"action": "execute", "captured_at": attempt,
+                                                                  "request": request})
+        self.scheduler.state["run_history"] = [{"timestamp": start.isoformat(), "program": "Eco50",
+                                                 "result": "confirmed", "reason": "start_confirmed"}]
+        self.put("sensor.load_optimizer_1_last_profile", "ready", start=start.isoformat(),
+                 finish=Clock.current.isoformat(), program="Eco50", energy_kwh=.85)
+        reported_start = start + timedelta(seconds=4)
+        await self.scheduler._async_record_cycle_end(reported_start)
+        await self.scheduler._async_record_cycle_end(reported_start)
+        rows = self.scheduler.state["cycle_comparison_history"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["forecast"]["energy_kwh"], .9)
+        self.assertEqual(rows[0]["forecast"]["electricity_cost_pence"], 24)
+        self.assertEqual(rows[0]["measurement"]["energy_kwh"], .85)
+        self.assertEqual(self.scheduler.store.async_save.await_args.args[0]["state"]["cycle_comparison_history"], rows)
+        self.scheduler.state["capture_had_reported_run"] = True
+        await self.scheduler._async_record_cycle_end(Clock.current - timedelta(minutes=5))
+        latest = self.scheduler.state["cycle_comparison_history"][0]
+        self.assertIsNone(latest["forecast"])
+        self.assertIsNone(latest["measurement"])
 
     async def test_real_completion_does_not_confirm_the_next_firmware_capture(self):
         self.scheduler.state["capture_had_reported_run"] = True

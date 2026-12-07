@@ -11,6 +11,13 @@ reports current counter availability. If a newer capture was excluded from
 learning, the card shows its timestamp and reason alongside the older result.
 The dashboard continues to label scheduled electricity costs as estimates.
 
+The dishwasher orchestration status exposes `cycle_comparison_history` in
+Developer Tools. It retains up to 20 new completions across restarts. Each entry
+shows the matched start forecast and available cycle measurements. Missing values
+mean the corresponding proof or measurement was unavailable. Quoted electricity
+cost is an estimate. Use the [offline cost comparison tool](../dev/reconcile_cycle_cost.md)
+with captured power and tariff data to reconstruct observed electricity cost.
+
 ## Development Scheduling Controls
 
 The unreleased full and beta dashboards show **Next wash** separately from a
