@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.3
+
+- Retain the original forecast and available measurements for up to 20 completed
+  dishwasher cycles, including predicted electricity cost and energy.
+- Preserve request context when an overnight window closes without a confirmed start.
+- Explain when overnight search coverage will reach the next planning window and
+  show the remaining shortfall when needed.
+- Add a Markdown receipt to the offline electricity cost comparison tool and
+  clarify sensor requirements and first-cycle verification in the setup guide.
+
 ## 1.10.2
 
 - Reconcile energy counters that visibly reset to zero around local midnight.
