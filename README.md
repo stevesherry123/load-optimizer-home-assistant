@@ -17,17 +17,18 @@ power and which prices are available inside your window.
 [View real dashboard examples](docs/gallery.md) · [See how scheduling works](docs/how-it-works.md) or
 [set up the starter dashboard](docs/dashboard.md#start-with-one-appliance).
 
-## What's new in 1.10.3
+## What's new in 1.11.0
 
-- [Compare up to 20 completed washes](docs/dashboard.md#compare-completed-washes)
-  with their original forecasts, including estimated energy and electricity cost.
-- [Investigate a missed start](docs/troubleshooting.md#missed-overnight-starts)
-  using saved request details and clearer messages about overnight search coverage.
-- [Create a Markdown cost receipt](dev/reconcile_cycle_cost.md) offline from
-  a saved quote, captured power readings and tariff intervals.
+- [Compare forecast and recorded electricity costs](docs/dashboard.md#electricity-comparison)
+  for new washes, including free and negative-price periods.
+- [Check setup and follow a wash](docs/dashboard.md#setup-and-timeline)
+  from permission through start attempts and confirmation.
+- [Download a troubleshooting report](docs/troubleshooting.md#support-report)
+  with setup checks and recent scheduling reasons.
 
-Already installed? Update through HACS and restart Home Assistant. Keep your
-existing entry. Comparison history starts with new completions after the update.
+After updating, restart Home Assistant. Keep your existing entry. If you copied
+a dashboard, bring the new cards into your copy to see them. Earlier washes
+keep their saved data and do not receive retrospective prices.
 See the [changelog](CHANGELOG.md) for earlier releases.
 
 ## Stable Features

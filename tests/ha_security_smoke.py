@@ -100,7 +100,10 @@ async def privacy(hass):
         "status": "ready", "instance_count": 3, "published_entity_count": 193,
         "legacy_entities": {secret: {"state": secret, "attributes": {secret: secret}}},
         "legacy_instances": {secret: secret}, "message": secret, "entities": secret,
-        "orchestration": {"status": secret, "config": {"device_id": secret}, "last_message": secret},
+        "orchestration": {"status": secret, "config": {"device_id": secret}, "last_message": secret,
+                          "commissioning": {"prices": True, "control": secret, secret: secret},
+                          "schedule_events": [{"reason": "authorised_window_closed", "message": secret},
+                                              {"reason": secret}, {"reason": [secret]}]},
         "orchestration_migration": {"status": "prepared", "helpers": secret},
         "plan": {"status": "ready", "selected_slots": secret, "battery_percent": secret},
         "tariff_intelligence": {"status": "ready", "source_id": secret, "narrative": secret},
@@ -111,6 +114,9 @@ async def privacy(hass):
     assert secret not in json.dumps(result), result
     assert result["entry"]["options"] == {"scan_interval": 60}
     assert result["coordinator_data"]["instance_count"] == 3
+    report = result["coordinator_data"]["support_report"]
+    assert report["checks"]["prices"] is True and report["checks"]["control"] is None
+    assert report["recent_reasons"] == ["authorised_window_closed", "unknown", "unknown"]
     assert json.dumps(hass.data[DOMAIN][entry.entry_id].data) == original
     print("Diagnostic downloads exclude names, raw YAML, device/entity IDs, schedules, AI text and secrets")
 

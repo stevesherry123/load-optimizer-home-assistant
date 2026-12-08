@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .config_validation import ConfigurationError, appliance_document
 from .prediction import recent_prediction
+from .capture_cost import advance_cost, remember_rates
 from .minute_profile import capture as capture_minute_profile, chart_points, program_options, option_snapshot, validate as valid_minute_profile
 
 try:
@@ -26,7 +27,7 @@ except ImportError:  # Running as /app/main.py in the Home Assistant container.
     from costing import TariffDataUnavailable, non_energy_cost_breakdown, normalize_tariff_periods, operational_overnight_window, overlay_price_window, recommend_cycle, tariff_periods_from_entity
     from observability import EventEngine, configure_logging as configure_event_logging
 
-APP_VERSION = "1.10.3"
+APP_VERSION = "1.11.0"
 HEARTBEAT_INTERVAL_SECONDS = 300
 FULL_REPUBLISH_INTERVAL_SECONDS = 900
 LAST_HEARTBEAT_AT: datetime | None = None
@@ -1971,6 +1972,7 @@ def publish_cost_entities(
         "tariff_entity": result.get("tariff_entity"),
         "tariff_entities": result.get("tariff_entities", []),
         "tariff_periods": result.get("tariff_periods", 0),
+        "commissioning": result.get("commissioning", {}),
         "tariff_start": result.get("tariff_start"),
         "tariff_end": result.get("tariff_end"),
         "tariff_timezone": result.get("schedule_timezone"),
@@ -2697,14 +2699,14 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
             "program": instance.get("program") or program, "start": instance["cycle_start"],
             "finish": now.isoformat(), "exclusion_reason": "delayed_start_not_washing",
         }
-        for key in ("cycle_start", "start_energy", "peak_power", "samples", "profile", "below_threshold",
+        for key in ("cycle_start", "capture_epoch", "capture_rates", "capture_pence", "start_energy", "peak_power", "samples", "profile", "below_threshold",
                     "finish_candidate", "program", "capture_interrupted", "capture_interrupted_at",
                     "capture_power_gap", "power_source_missing_since", "capture_program_options", "capture_program_options_changed", "capture_program_identity", "capture_program_conflict"):
             instance.pop(key, None)
     active = power is not None and power >= config["active_power_threshold"] and not delayed_start
     if active and not operation_state_finished:
         if not instance.get("cycle_start"):
-            instance.update(cycle_start=now.isoformat(), start_energy=energy, peak_power=power, samples=0, profile=[], below_threshold=0,
+            instance.update(cycle_start=now.isoformat(), capture_epoch=now.timestamp(), start_energy=energy, peak_power=power, samples=0, profile=[], below_threshold=0,
                             capture_program_options=program_options(program_entity))
             EVENTS.info("LO-CYCLE-START", "Cycle capture started", instance_id=instance_id, instance_name=name, power_w=power, program=program)
         observed_options = program_options(program_entity)
@@ -2715,6 +2717,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
             instance["capture_program_options_changed"] = True
         start = datetime.fromisoformat(instance["cycle_start"])
         instance.setdefault("profile", []).append(profile_sample(start, now, power, energy))
+        advance_cost(instance)
         instance["samples"] = len(instance["profile"])
         instance["peak_power"] = max(float(instance.get("peak_power", 0)), power)
         instance["below_threshold"] = 0
@@ -2723,6 +2726,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         start = datetime.fromisoformat(instance["cycle_start"])
         if power is not None:
             instance.setdefault("profile", []).append(profile_sample(start, now, power, energy))
+            advance_cost(instance)
         instance["samples"] = len(instance["profile"])
         instance["below_threshold"] = (
             config["finish_delay"] if operation_state_finished
@@ -2733,6 +2737,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
                 "time": now.isoformat(),
                 "energy": energy,
                 "profile_length": len(instance["profile"]),
+                "electricity_cost_pence": instance.get("capture_pence"),
             }
         if instance["below_threshold"] >= config["finish_delay"]:
             finish_candidate = instance["finish_candidate"]
@@ -2770,6 +2775,11 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
                 "peak_power": instance.get("peak_power", 0),
                 "sample_count": len(completed_profile),
                 "power_profile": completed_profile,
+                "electricity_cost_pence": (
+                    finish_candidate.get("electricity_cost_pence")
+                    if energy_source == "power_profile" and not instance.get("capture_interrupted")
+                    else None
+                ),
                 "finish": finish.isoformat(),
                 "completion_signal": "bosch_operation_ready" if operation_state_finished else "power_below_threshold",
             }
@@ -2801,7 +2811,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
                 update_program_model(instance, last)
                 instance["runs"] = int(instance.get("runs", 0)) + 1
                 EVENTS.info("LO-CYCLE-COMPLETE", "Cycle learned successfully", instance_id=instance_id, program=last.get("program"), runtime_minutes=last.get("runtime_minutes"), energy_kwh=last.get("energy_kwh"), total_runs=instance["runs"])
-            for key in ("cycle_start", "start_energy", "peak_power", "samples", "profile", "below_threshold", "finish_candidate", "program", "capture_interrupted", "capture_interrupted_at", "capture_power_gap", "power_source_missing_since", "capture_program_options", "capture_program_options_changed", "capture_program_identity", "capture_program_conflict"):
+            for key in ("cycle_start", "capture_epoch", "capture_rates", "capture_pence", "start_energy", "peak_power", "samples", "profile", "below_threshold", "finish_candidate", "program", "capture_interrupted", "capture_interrupted_at", "capture_power_gap", "power_source_missing_since", "capture_program_options", "capture_program_options_changed", "capture_program_identity", "capture_program_conflict"):
                 instance.pop(key, None)
     if instance.get("cycle_start") and program != "unknown":
         instance["program"] = program
@@ -2892,6 +2902,8 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         token, blocked_window_entity, start=now.astimezone(timezone.utc), end=window_end,
         naive_timezone=config.get("window_timezone", config.get("tariff_timezone", "Europe/London")),
     ) if blocked_window_entity else ([], None)
+    published_tariff_invalid = False
+    instance.pop("capture_rates", None)
     if tariff_entities:
         earliest_start_entity = config.get("schedule_earliest_start_entity")
         latest_finish_entity = config.get("schedule_latest_finish_entity")
@@ -2926,7 +2938,6 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
             try:
                 periods = []
                 tariff_parse_errors = []
-                published_tariff_invalid = False
                 for tariff_state in tariff_states:
                     try:
                         periods.extend(tariff_periods_from_entity(
@@ -2970,6 +2981,11 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
                         label=manual_window["label"],
                     )
                 periods.sort(key=lambda period: period["start"])
+                if (instance.get("cycle_start") and instance.get("profile")
+                        and instance.get("capture_epoch") is not None
+                        and not published_tariff_invalid and free_diagnostic.get("readable")
+                        and manual_window.get("status") != "invalid"):
+                    remember_rates(instance, periods)
                 current_period = current_tariff_period(periods, now)
                 current_price_p_per_kwh = (
                     current_period.get("price_p_per_kwh")
@@ -3065,6 +3081,14 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         "blocked_window_source_ready": blocked_source_ready,
         "automatic_block_reason": None if blocked_source_ready else "blocked_window_source_unavailable",
     })
+    cost_result["commissioning"] = {
+        "power": power is not None,
+        "learned": any(row["learned"] for row in catalogue),
+        "policy": any(row["learned"] and row["enabled"] and row["allow_normal_recommendation"]
+                      for row in catalogue),
+        "prices": bool(cost_result.get("tariff_periods")) and not published_tariff_invalid,
+        "recommendation": cost_result.get("status") == "ready",
+    }
     publish_cost_entities(
         token,
         prefix,
@@ -3137,6 +3161,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         "runtime_minutes": last.get("runtime_minutes"),
         "energy_kwh": last.get("energy_kwh"),
         "energy_source": last.get("energy_source"),
+        "electricity_cost_pence": last.get("electricity_cost_pence"),
         "energy_sensor_delta_kwh": last.get("energy_sensor_delta_kwh"),
         "energy_sensor_status": last.get("energy_sensor_status"),
         "sample_count": len(profile),

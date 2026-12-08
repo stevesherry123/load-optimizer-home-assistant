@@ -13,6 +13,33 @@ reports current counter availability. If a newer capture was excluded from
 learning, the card shows its timestamp and reason alongside the older result.
 The dashboard continues to label scheduled electricity costs as estimates.
 
+## Setup and timeline
+
+The packaged and full dashboards include **Setup checks** for appliance 1.
+A detected tariff feed can still have gaps. Check the priced recommendation
+separately. Optional control can stay in shadow mode for learning.
+
+**Dishwasher timeline** shows up to 20 recent events across washes in home
+time, oldest first. Compare programme and time with the pending request.
+An attempted command can fail or remain unconfirmed. Check the appliance
+before making another request. Events are saved with the scheduler state.
+An interrupted command sequence can leave an incomplete history.
+
+## Electricity comparison
+
+The updated **Last measured cycle** card prices new power captures using the
+effective rates available at each scan. It splits consumption at rate boundaries
+and includes applicable free and manual price windows. This reconstructs the
+electricity component only. Supplier revisions after capture, standing charges,
+water, detergent and wear are excluded. Your final bill may differ.
+
+A positive difference means the wash took longer, used more energy or cost
+more than forecast. A negative difference means less. The comparison requires a matching
+start and finish in the retained history. A manual wash can show a measured
+cost without a forecast. Old captures, incomplete prices and gaps longer than
+three minutes between readings have no reconstructed price. Existing dashboard
+copies need the updated card YAML to show these fields.
+
 ## Compare completed washes
 
 Open **Developer tools > States**, find the dishwasher orchestration status
@@ -32,7 +59,7 @@ can show an older wash if the latest capture was excluded from learning.
 
 The forecast's `electricity_cost_pence` covers electricity alone.
 `quoted_cost_pence` can include other configured costs. Both are estimates.
-The history alone cannot reconstruct the bill. Use the [offline cost comparison tool](../dev/reconcile_cycle_cost.md)
+For new captures, `measurement.electricity_cost_pence` holds the reconstructed electricity cost when available. To check it independently, use the [offline cost comparison tool](../dev/reconcile_cycle_cost.md)
 with captured power and tariff data to reconstruct observed electricity cost.
 
 ## Scheduling Controls

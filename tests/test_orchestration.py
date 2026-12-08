@@ -1235,6 +1235,20 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
                     await self.scheduler._async_execute(request)
                 self.assertEqual(self.scheduler.state["last_result"], "confirmed")
                 self.assertEqual(check.await_count, count)
+                events = self.scheduler.state["schedule_events"]
+                self.assertEqual(events[0]["event"], "confirmed")
+                self.assertEqual([item["event"] for item in events[1:count-2]], ["attempted"] * (count-3))
+
+    def test_commissioning_recovers_without_enabling_control(self):
+        self.scheduler.state["active"] = False
+        entity = "sensor.load_optimizer_1_cost_status"
+        self.put(entity, "unavailable", commissioning={"prices": True})
+        self.assertIsNone(self.scheduler.commissioning()["prices"])
+        self.put(entity, "ready", commissioning={"prices": True, "policy": False})
+        checks = self.scheduler.commissioning()
+        self.assertTrue(checks["prices"])
+        self.assertFalse(checks["policy"])
+        self.assertFalse(checks["control"])
 
     async def test_failed_programme_selection_blocks_all_start_commands(self):
         self.put("select.programmes", "previous", options=["Dishcare.Dishwasher.Program.MixedLoad"])
@@ -1596,7 +1610,7 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.scheduler.state["run_history"] = [{"timestamp": start.isoformat(), "program": "Eco50",
                                                  "result": "confirmed", "reason": "start_confirmed"}]
         self.put("sensor.load_optimizer_1_last_profile", "ready", start=start.isoformat(),
-                 finish=Clock.current.isoformat(), program="Eco50", energy_kwh=.85)
+                 finish=Clock.current.isoformat(), program="Eco50", energy_kwh=.85, electricity_cost_pence=19.5)
         reported_start = start + timedelta(seconds=4)
         await self.scheduler._async_record_cycle_end(reported_start)
         await self.scheduler._async_record_cycle_end(reported_start)
@@ -1605,6 +1619,7 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]["forecast"]["energy_kwh"], .9)
         self.assertEqual(rows[0]["forecast"]["electricity_cost_pence"], 24)
         self.assertEqual(rows[0]["measurement"]["energy_kwh"], .85)
+        self.assertEqual(rows[0]["measurement"]["electricity_cost_pence"], 19.5)
         self.assertEqual(self.scheduler.store.async_save.await_args.args[0]["state"]["cycle_comparison_history"], rows)
         self.scheduler.state["capture_had_reported_run"] = True
         await self.scheduler._async_record_cycle_end(Clock.current - timedelta(minutes=5))

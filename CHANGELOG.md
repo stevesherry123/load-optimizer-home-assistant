@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.11.0
+
+- Reconstruct electricity cost from new power captures and effective tariff
+  intervals. Leave incomplete captures unpriced. Compare matched energy and
+  electricity forecasts with measurements on the Last measured cycle card.
+- Add Setup checks and Dishwasher timeline cards to the packaged and full
+  dashboards. Distinguish start attempts from confirmed operation.
+- Include bounded setup and scheduling evidence in learned-appliance diagnostics.
+- Restart Home Assistant after updating. Existing dashboard copies need the
+  updated cards. No appliance permissions or existing learned profiles change.
+
 ## 1.10.3
 
 - Retain the original forecast and available measurements for up to 20 completed

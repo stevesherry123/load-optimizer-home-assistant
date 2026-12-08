@@ -116,6 +116,21 @@ async def main():
             assert "Scheduling status is unavailable" in rendered
             print(f"{path}: scheduling reasons, native timer, cooldowns, timezone and older-version fallback passed")
             content = next(card["content"] for card in tiles if card.get("title") == "Last measured cycle")
+            setup = Template(next(c["content"] for c in tiles if c.get("title") == "Setup checks"), hass)
+            timeline = Template(next(c["content"] for c in tiles if c.get("title") == "Dishwasher timeline"), hass)
+            assert "Awaiting scan" in setup.async_render(parse_result=False)
+            assert "No scheduling events" in timeline.async_render(parse_result=False)
+            cost_entity = "sensor.load_optimizer_1_cost_status"
+            hass.states.async_set(cost_entity, "ready", {"commissioning": {"power": True, "policy": False}})
+            assert "Allow a learned programme" in setup.async_render(parse_result=False)
+            hass.states.async_set(orchestration, "idle", {"schedule_events": [
+                {"event": "confirmed", "timestamp": "2026-10-25T01:30:00Z", "description": "Running"},
+                {"event": "attempted", "timestamp": "2026-10-25T00:30:00Z", "description": "Requested"}]})
+            rendered = timeline.async_render(parse_result=False)
+            assert rendered.index("Requested") < rendered.index("Running")
+            assert "BST" in rendered and "GMT" in rendered
+            hass.states.async_remove(cost_entity)
+            hass.states.async_remove(orchestration)
             measurement_templates.append(content)
             template = Template(content, hass)
             profile = "sensor.load_optimizer_1_last_profile"
@@ -137,7 +152,20 @@ async def main():
             for expected in ("0.8778 kWh from plug power readings", "0.901 kWh across a midnight reset",
                              "currently unavailable", "Newer capture excluded from learning", "Power source gap during cycle"):
                 assert expected in rendered, (path, expected, rendered)
-            for entity in (profile, finish, discarded, appliance):
+            assert "Electricity cost unavailable" in rendered
+            started = "2026-11-30T22:30:49+00:00"
+            hass.states.async_set(profile, "ready", {**measurement, "start": started, "electricity_cost_pence": -2})
+            row = {"capture_started_at": started, "forecast": {"electricity_cost_pence": 3, "energy_kwh": .9,
+                    "start": "2026-11-30T22:30:00Z", "finish": "2026-12-01T03:00:00Z"},
+                   "measurement": {"finish": "2026-12-01T02:57:01+00:00"}}
+            hass.states.async_set(orchestration, "idle", {"cycle_comparison_history": [row]})
+            rendered = template.async_render(parse_result=False)
+            assert "difference -3.8 min" in rendered
+            assert "difference -5.00p" in rendered and "difference -0.0222 kWh" in rendered
+            hass.states.async_set(orchestration, "idle", {"cycle_comparison_history": [
+                {**row, "capture_started_at": "2026-11-29T22:30:49+00:00"}]})
+            assert "Electricity forecast" not in template.async_render(parse_result=False)
+            for entity in (profile, finish, discarded, appliance, orchestration):
                 hass.states.async_remove(entity)
             print(f"{path}: measured cycle, legacy counter and newer exclusion cases passed")
         learning = yaml.safe_load((ROOT / "homeassistant/dashboards/full/dishwasher_learning_insights.yaml").read_text())

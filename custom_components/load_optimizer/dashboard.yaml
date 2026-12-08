@@ -92,6 +92,33 @@ views:
           - sensor.load_optimizer_1_estimated_scheduled_cost
           - sensor.load_optimizer_1_good_to_start
       - type: markdown
+        title: Setup checks
+        content: |-
+          {% set checks = state_attr('sensor.load_optimizer_1_cost_status', 'commissioning') or {} %}
+          {% for key, label, action in [
+            ('power','Power','Check the live watt sensor.'),
+            ('learned','Learning','Complete a wash and check discarded cycles.'),
+            ('policy','Programme policy','Allow a learned programme for normal recommendations.'),
+            ('prices','Tariff feed','Check the tariff source and rate intervals.'),
+            ('recommendation','Priced recommendation','Review Cost status and window coverage.')] %}
+          - **{{ label }}** — {{ 'OK' if checks.get(key) == true else action if checks.get(key) == false else 'Awaiting scan' }}
+          {% endfor %}
+          - **Optional control** — {{ states('sensor.load_optimizer_1_orchestration_status') | replace('_', ' ') }}
+      - type: markdown
+        title: Dishwasher timeline
+        content: |-
+          {% set events = state_attr('sensor.load_optimizer_1_orchestration_status', 'schedule_events') or [] %}
+          {% if not events %}
+          No scheduling events available yet.
+          {% else %}
+          Latest events in home time. An attempt alone does not confirm a start.
+
+          {% for item in events[:20] | reverse if item is mapping %}
+          {% set stamp = as_timestamp(item.get('timestamp'), none) %}
+          - **{{ stamp | timestamp_custom('%d %b %H:%M:%S %Z') if stamp is not none else 'Time unknown' }} · {{ item.get('event', 'event') | replace('_', ' ') | capitalize }}** — {{ item.get('description') or item.get('reason', 'Details unavailable') | replace('_', ' ') }}
+          {% endfor %}
+          {% endif %}
+      - type: markdown
         title: Last measured cycle
         content: |-
           {% set profile = 'sensor.load_optimizer_1_last_profile' %}
@@ -114,6 +141,39 @@ views:
           **Energy used:** {{ energy | round(4) }} kWh{% if source == 'power_profile' %} from plug power readings{% elif source == 'energy_sensor_delta' %} from the energy counter{% endif %}.
           {% else %}
           No usable energy measurement was recorded.
+          {% endif %}
+
+          {% set cost = state_attr(profile, 'electricity_cost_pence') %}
+          {% set started = as_timestamp(state_attr(profile, 'start'), none) %}
+          {% set history = state_attr('sensor.load_optimizer_1_orchestration_status', 'cycle_comparison_history') or [] %}
+          {% set matches = namespace(quote=none) %}
+          {% for row in history if started is not none and row is mapping %}
+          {% if as_timestamp(row.get('capture_started_at'), none) == started and row.get('forecast') is mapping and row.get('measurement') is mapping and as_timestamp(row.measurement.get('finish'), none) == finish %}
+          {% set matches.quote = row.forecast %}
+          {% endif %}
+          {% endfor %}
+          {% if cost is number %}
+          **Electricity from recorded power and rates:** {{ '%.2f' | format(cost) }}p.
+          {% else %}
+          Electricity cost unavailable for this capture.
+          {% endif %}
+
+          {% if matches.quote is mapping %}
+          {% set planned_start = as_timestamp(matches.quote.get('start'), none) %}
+          {% set planned_end = as_timestamp(matches.quote.get('finish'), none) %}
+          {% set duration = state_attr(profile, 'runtime_minutes') %}
+          {% if planned_start is not none and planned_end is not none and planned_end > planned_start %}
+          {% set planned_minutes = (planned_end - planned_start) / 60 %}
+          **Duration forecast:** {{ planned_minutes | round(1) }} min{% if duration is number %} · difference {{ '%+.1f' | format(duration - planned_minutes) }} min{% endif %}.
+          {% endif %}
+          {% set estimate = matches.quote.get('electricity_cost_pence') %}
+          {% set predicted = matches.quote.get('energy_kwh') %}
+          {% if estimate is number %}
+          **Electricity forecast:** {{ '%.2f' | format(estimate) }}p{% if cost is number %} · difference {{ '%+.2f' | format(cost - estimate) }}p{% endif %}.
+          {% endif %}
+          {% if predicted is number %}
+          **Energy forecast:** {{ predicted | round(4) }} kWh{% if energy is number %} · difference {{ '%+.4f' | format(energy - predicted) }} kWh{% endif %}.
+          {% endif %}
           {% endif %}
 
           {% if counter_status in ['monotonic', 'midnight_reset'] and counter is number %}

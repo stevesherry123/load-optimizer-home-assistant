@@ -149,6 +149,9 @@ REASON_MESSAGES = {
     "automatic_preflight_unavailable": "Fresh source checks could not be completed; starting is blocked.",
     "blocked_window_overlap": "The wash would overlap a configured no-run period.",
     "program_missing": "No eligible programme has been selected.",
+    "start_button_attempt": "Start button requested. Running confirmation is still required.",
+    "alternative_start_attempt": "Alternative Home Connect start requested after another safety check.",
+    "native_start_attempt": "Home Connect start requested after another safety check.",
 }
 
 
@@ -1202,6 +1205,7 @@ class NativeOrchestrator:
                     "The appliance did not confirm the requested programme. No start command was sent.",
                 )
                 return
+            self._record_schedule_event("attempted", "start_button_attempt")
             await self._async_call(
                 "button",
                 "press",
@@ -1212,6 +1216,7 @@ class NativeOrchestrator:
             if not self._is_running():
                 if not await self._async_start_allowed(request, recheck=True):
                     return
+                self._record_schedule_event("attempted", "alternative_start_attempt")
                 await self._async_call(
                     "home_connect_alt",
                     "start_program",
@@ -1226,6 +1231,7 @@ class NativeOrchestrator:
             if not self._is_running():
                 if not await self._async_start_allowed(request, recheck=True):
                     return
+                self._record_schedule_event("attempted", "native_start_attempt")
                 await self._async_call(
                     "home_connect",
                     "start_program",
@@ -1437,7 +1443,7 @@ class NativeOrchestrator:
             measured_start = start
             measurement = {key: attrs.get(key) for key in (
                 "program", "finish", "runtime_minutes", "energy_kwh", "energy_source",
-                "energy_sensor_delta_kwh", "energy_sensor_status", "exclusion_reason",
+                "energy_sensor_delta_kwh", "energy_sensor_status", "exclusion_reason", "electricity_cost_pence",
             )}
             break
         snapshot = self.state.get("last_start_decision_snapshot") or {}
@@ -1695,6 +1701,18 @@ class NativeOrchestrator:
         self.state["schedule_events"] = [item, *self.state.get("schedule_events", [])][:20]
         LOGGER.info("Dishwasher scheduling: %s (%s)", event, reason)
 
+    def commissioning(self) -> dict[str, bool | None]:
+        """Separate optional control from the latest per-appliance setup checks."""
+        sensor = self.hass.states.get("sensor.load_optimizer_1_cost_status")
+        checks = (sensor.attributes.get("commissioning") if sensor and
+                  sensor.state not in UNKNOWN_STATES else None)
+        result = {}
+        for key in ("power", "learned", "policy", "prices", "recommendation"):
+            value = checks.get(key) if isinstance(checks, dict) else None
+            result[key] = value if isinstance(value, bool) else None
+        result["control"] = bool(self.state.get("active"))
+        return result
+
     def _publish(self) -> None:
         if self._update_callback:
             self._update_callback(self.status)
@@ -1720,6 +1738,7 @@ class NativeOrchestrator:
             "negative_price_readiness": self.readiness("negative_price"),
             "data_freshness": self.data_freshness,
             "automatic_plan_resilience": self.automatic_plan_resilience,
+            "commissioning": self.commissioning(),
             "automation_explanation": self.automation_explanation,
         }
 

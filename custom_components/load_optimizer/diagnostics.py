@@ -8,6 +8,8 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from .const import DOMAIN
+from .legacy.app_runtime import APP_VERSION
+from .orchestration import REASON_MESSAGES
 
 
 # Only known non-identifying settings are safe to include in a shared download.
@@ -57,6 +59,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         payload = raw.get(section)
         if isinstance(payload, dict):
             coordinator_data[section] = {"status": _status(payload.get("status"))}
+    orchestration = raw.get("orchestration")
+    if isinstance(orchestration, dict) and entry.data.get("load_type") == "learned_appliance":
+        coordinator_data["support_report"] = _support_report(orchestration)
     if coordinator is not None:
         coordinator_data["last_update_success"] = bool(coordinator.last_update_success)
     retired_entities = [
@@ -80,6 +85,25 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
                 else "No retired Load Optimizer recovery entities were detected."
             ),
         },
+    }
+
+
+def _support_report(data: dict) -> dict:
+    """Only fixed keys, boolean checks and known reason codes leave the household."""
+    checks = data.get("commissioning")
+    events = data.get("schedule_events")
+    reasons = []
+    for event in events[:10] if isinstance(events, list) else []:
+        reason = event.get("reason") if isinstance(event, dict) else None
+        reasons.append(reason if isinstance(reason, str) and reason in REASON_MESSAGES else "unknown")
+    return {
+        "build": APP_VERSION,
+        "checks": {
+            key: checks[key] if isinstance(checks, dict) and isinstance(checks.get(key), bool) else None
+            for key in ("power", "learned", "policy", "prices", "recommendation", "control")
+        },
+        "recent_reasons": reasons,
+        "last_result": _status(data.get("last_result")),
     }
 
 

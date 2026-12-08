@@ -186,3 +186,14 @@ The benchmark is separate from the actual tariff used for dishwasher scheduling.
 Current official table titles omit the comma before single rate; 1.9.0 accepts
 both forms without admitting multi-rate or gas tables. Do not work around this
 by entering a made-up reference or changing your electricity tariff.
+
+## Support report
+
+In **Settings → Devices & services → Load Optimizer**, open the menu beside
+the learned-appliance hub and choose **Download diagnostics**. Open the JSON
+locally and look under `coordinator_data.support_report`. The report includes
+the build, appliance 1 setup checks, last result and up to ten recent reason
+codes, newest first. A null check means no usable reading was available.
+Unknown reasons are withheld. The report omits timestamps, programme names,
+entity IDs and free text. Review the whole download before sharing any part.
+Downloading alone sends nothing to the maintainers.
