@@ -17,7 +17,15 @@ power and which prices are available inside your window.
 [View real dashboard examples](docs/gallery.md) · [See how scheduling works](docs/how-it-works.md) or
 [set up the starter dashboard](docs/dashboard.md#start-with-one-appliance).
 
-## What's new in 1.11.0
+## What's new in 1.11.1
+
+Completed washes now use the measurement from the same scan even when the
+dashboard sensors refresh at different times. The last unmatched forecast can
+recover a retained measurement when the programme and timestamps agree.
+Refresh the **Last measured cycle** card in copied dashboards to handle
+fractional seconds in finish times.
+
+### Included since 1.11.0
 
 - [Compare forecast and recorded electricity costs](docs/dashboard.md#electricity-comparison)
   for new washes, including free and negative-price periods.

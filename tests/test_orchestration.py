@@ -1596,6 +1596,44 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.scheduler.state["last_result"], "completed")
         self.assertNotIn("capture_had_reported_run", self.scheduler.state)
 
+    async def test_scan_wins_when_profile_sensor_is_still_showing_yesterday(self):
+        start = Clock.current - timedelta(hours=4)
+        profile = "sensor.load_optimizer_1_last_profile"
+        self.put(profile, "ready", start=(start - timedelta(days=1)).isoformat(),
+                 finish=(start - timedelta(hours=20)).isoformat(), energy_kwh=99)
+        await self.scheduler.async_accept_capture_scan({profile: {"state": "ready", "attributes": {
+            "start": start.isoformat(), "finish": Clock.current.isoformat(), "program": "Eco50",
+            "energy_kwh": .8481, "electricity_cost_pence": 24.29}}})
+        await self.scheduler._async_record_cycle_end(start)
+        row, = self.scheduler.state["cycle_comparison_history"]
+        self.assertEqual(row["measurement"]["energy_kwh"], .8481)
+        self.assertEqual(row["measurement"]["electricity_cost_pence"], 24.29)
+        self.assertIsNone(row["forecast"])
+
+    async def test_repair_latest_missing_measurement_only_once_with_matching_evidence(self):
+        start = Clock.current - timedelta(hours=4)
+        reported = (start + timedelta(seconds=10.478)).isoformat()
+        row = {"capture_started_at": reported, "completion_recorded_at": Clock.current.isoformat(),
+               "forecast": {"program": "Eco50", "energy_kwh": .9025}, "measurement": None}
+        self.scheduler.state.update(last_completed_capture_start=reported, cycle_comparison_history=[row])
+        attrs = {"start": start.isoformat(), "finish": (Clock.current - timedelta(seconds=10)).isoformat(),
+                 "program": "Eco50", "energy_kwh": .8481}
+        async def scan(**changes):
+            await self.scheduler.async_accept_capture_scan({"sensor.load_optimizer_1_last_profile": {
+                "state": "ready", "attributes": {**attrs, **changes}}})
+        await scan(program="Quick45")
+        await scan(start=(start - timedelta(minutes=1)).isoformat())
+        await scan(finish=(Clock.current + timedelta(seconds=1)).isoformat())
+        self.scheduler.store.async_save.assert_not_awaited()
+        await scan()
+        await scan(energy_kwh=5)
+        self.scheduler.store.async_save.assert_awaited_once()
+        repaired, = self.scheduler.state["cycle_comparison_history"]
+        self.assertEqual(repaired["measurement"]["energy_kwh"], .8481)
+        self.assertIsNone(repaired["measurement"]["electricity_cost_pence"])
+        self.assertEqual(repaired["forecast"], row["forecast"])
+        self.assertEqual(repaired["capture_started_at"], start.isoformat())
+
     async def test_cycle_comparison_keeps_matching_forecast_and_measurement_once(self):
         start = Clock.current - timedelta(hours=1)
         attempt = (start - timedelta(seconds=20)).isoformat()

@@ -154,10 +154,10 @@ async def main():
                 assert expected in rendered, (path, expected, rendered)
             assert "Electricity cost unavailable" in rendered
             started = "2026-11-30T22:30:49+00:00"
-            hass.states.async_set(profile, "ready", {**measurement, "start": started, "electricity_cost_pence": -2})
+            hass.states.async_set(profile, "ready", {**measurement, "start": started, "finish": "2026-12-01T02:57:01.739355+00:00", "electricity_cost_pence": -2})
             row = {"capture_started_at": started, "forecast": {"electricity_cost_pence": 3, "energy_kwh": .9,
                     "start": "2026-11-30T22:30:00Z", "finish": "2026-12-01T03:00:00Z"},
-                   "measurement": {"finish": "2026-12-01T02:57:01+00:00"}}
+                   "measurement": {"finish": "2026-12-01T02:57:01.739355+00:00"}}
             hass.states.async_set(orchestration, "idle", {"cycle_comparison_history": [row]})
             rendered = template.async_render(parse_result=False)
             assert "difference -3.8 min" in rendered

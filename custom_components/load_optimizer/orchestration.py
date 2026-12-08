@@ -181,6 +181,7 @@ class NativeOrchestrator:
         self.state: dict[str, Any] = dict(CONTROL_DEFAULTS)
         self.config: dict[str, str] = {}
         self.program_options: list[str] = ["engine"]
+        self._capture_scan: dict[str, dict] | None = None
         self._loaded = False
         self._remove_listeners: list[Callable[[], None]] = []
         self._execution_task: asyncio.Task | None = None
@@ -659,7 +660,8 @@ class NativeOrchestrator:
                     self._state(self.config.get("bosch_operation_state_sensor")) == RUNNING_OPERATION
                 )
             if old_state and old_state.state == "running" and new_state.state == "idle":
-                self._async_schedule_background(self._async_record_cycle_end(old_state.last_changed))
+                started = self._parse_datetime(getattr(old_state, "attributes", {}).get("capture_started_at"))
+                self._async_schedule_background(self._async_record_cycle_end(started or old_state.last_changed))
         self._async_schedule_background(self.async_evaluate())
 
     async def _async_interval(self, now: datetime) -> None:
@@ -1428,24 +1430,54 @@ class NativeOrchestrator:
             return "door_not_opened_since_last_cycle"
         return None
 
-    def _record_cycle_comparison(self, capture_started_at: datetime, now: datetime) -> None:
-        measurement = None
-        measured_start = capture_started_at
+    async def async_accept_capture_scan(self, entities: dict) -> None:
+        """Read measurements from one completed scan before HA publishes individual sensors."""
+        self._capture_scan = {}
         for suffix in ("last_profile", "last_discarded_cycle"):
-            sensor = self.hass.states.get(f"sensor.load_optimizer_1_{suffix}")
-            attrs = sensor.attributes if sensor and sensor.state == "ready" else {}
+            payload = entities.get(f"sensor.load_optimizer_1_{suffix}") or {}
+            if payload.get("state") == "ready":
+                self._capture_scan[suffix] = payload.get("attributes") or {}
+
+        # Repair only the latest unmatched completion, never an unrelated older forecast.
+        history = self.state.get("cycle_comparison_history") or []
+        if not history or not isinstance(history[0], dict) or history[0].get("measurement") is not None:
+            return
+        row = history[0]
+        forecast = row.get("forecast")
+        reported = self._parse_datetime(row.get("capture_started_at"))
+        recorded = self._parse_datetime(row.get("completion_recorded_at"))
+        if (not reported or not recorded or not isinstance(forecast, dict)
+                or reported != self._parse_datetime(self.state.get("last_completed_capture_start"))):
+            return
+        started, measurement = self._capture_measurement(reported, recorded)
+        if (not measurement or not measurement["program"] or measurement["program"] != forecast.get("program")
+                or measurement["exclusion_reason"] or measurement["energy_kwh"] is None):
+            return
+        repaired = {**row, "capture_started_at": started.isoformat(), "measurement": measurement}
+        self.state["cycle_comparison_history"] = [repaired, *history[1:]]
+        await self._async_save()
+
+    def _capture_measurement(self, capture_started_at: datetime, now: datetime) -> tuple[datetime, dict | None]:
+        for suffix in ("last_profile", "last_discarded_cycle"):
+            if self._capture_scan is None:
+                sensor = self.hass.states.get(f"sensor.load_optimizer_1_{suffix}")
+                attrs = sensor.attributes if sensor and sensor.state == "ready" else {}
+            else:
+                attrs = self._capture_scan.get(suffix, {})
             start = self._parse_datetime(attrs.get("start"))
             finish = self._parse_datetime(attrs.get("finish"))
-            if not start or not finish or not start <= finish <= now:
+            if not start or not finish or not start <= capture_started_at <= finish <= now:
                 continue
-            if not timedelta(0) <= capture_started_at - start <= timedelta(seconds=30):
+            if capture_started_at - start > timedelta(seconds=30):
                 continue
-            measured_start = start
-            measurement = {key: attrs.get(key) for key in (
+            return start, {key: attrs.get(key) for key in (
                 "program", "finish", "runtime_minutes", "energy_kwh", "energy_source",
                 "energy_sensor_delta_kwh", "energy_sensor_status", "exclusion_reason", "electricity_cost_pence",
             )}
-            break
+        return capture_started_at, None
+
+    def _record_cycle_comparison(self, capture_started_at: datetime, now: datetime) -> None:
+        measured_start, measurement = self._capture_measurement(capture_started_at, now)
         snapshot = self.state.get("last_start_decision_snapshot") or {}
         identity = confirmed_capture_program({
             "instance_id": "1",
@@ -1487,6 +1519,8 @@ class NativeOrchestrator:
         operation = self._state(self.config.get("bosch_operation_state_sensor"))
         now = datetime.now(timezone.utc)
         learned_finish = self._parse_datetime(self._state("sensor.load_optimizer_1_last_finish"))
+        if self._capture_scan is not None:
+            learned_finish = self._parse_datetime(self._capture_scan.get("last_profile", {}).get("finish"))
         confirmed_start = self._parse_datetime(self.state.get("confirmed_cycle_started_at"))
         observed_run = self.state.pop("capture_had_reported_run", False)
         # A rejected power capture is not proof that the queued wash happened.

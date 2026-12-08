@@ -148,7 +148,7 @@ views:
           {% set history = state_attr('sensor.load_optimizer_1_orchestration_status', 'cycle_comparison_history') or [] %}
           {% set matches = namespace(quote=none) %}
           {% for row in history if started is not none and row is mapping %}
-          {% if as_timestamp(row.get('capture_started_at'), none) == started and row.get('forecast') is mapping and row.get('measurement') is mapping and as_timestamp(row.measurement.get('finish'), none) == finish %}
+          {% if as_timestamp(row.get('capture_started_at'), none) == started and row.get('forecast') is mapping and row.get('measurement') is mapping and as_timestamp(row.measurement.get('finish'), none) == as_timestamp(state_attr(profile, 'finish'), finish) %}
           {% set matches.quote = row.forecast %}
           {% endif %}
           {% endfor %}

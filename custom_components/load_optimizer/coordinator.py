@@ -114,6 +114,7 @@ class LoadOptimizerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self.orchestration_migration.async_load()
             await self.orchestrator.async_load()
             result = await self.legacy_runtime.async_scan(data)
+            await self.orchestrator.async_accept_capture_scan(result.entities)
             return {
                 "mode": LOAD_TYPE_LEARNED_APPLIANCE,
                 "status": result.status,

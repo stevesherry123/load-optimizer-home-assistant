@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.1
+
+- Match completed washes to the same scan before individual sensors refresh.
+- Recover the latest missing measurement only when retained evidence matches.
+  Preserve the original forecast and leave missing historical costs unknown.
+- Compare full-precision finish timestamps on the Last measured cycle card.
+
 ## 1.11.0
 
 - Reconstruct electricity cost from new power captures and effective tariff

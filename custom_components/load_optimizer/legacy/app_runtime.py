@@ -27,7 +27,7 @@ except ImportError:  # Running as /app/main.py in the Home Assistant container.
     from costing import TariffDataUnavailable, non_energy_cost_breakdown, normalize_tariff_periods, operational_overnight_window, overlay_price_window, recommend_cycle, tariff_periods_from_entity
     from observability import EventEngine, configure_logging as configure_event_logging
 
-APP_VERSION = "1.11.0"
+APP_VERSION = "1.11.1"
 HEARTBEAT_INTERVAL_SECONDS = 300
 FULL_REPUBLISH_INTERVAL_SECONDS = 900
 LAST_HEARTBEAT_AT: datetime | None = None
@@ -2835,6 +2835,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
     })
     publish_entity(token, f"{prefix}_cycle_state", cycle_state, {
         "friendly_name": f"{name} Cycle State", "icon": "mdi:dishwasher" if "dishwasher" in name.lower() else "mdi:lightning-bolt",
+        "capture_started_at": instance.get("cycle_start"),
         "source_state": device_state_entity["state"] if device_state_entity else None,
     })
     publish_entity(token, f"{prefix}_sample_count", instance.get("samples", instance.get("last_cycle", {}).get("sample_count", 0)), {
