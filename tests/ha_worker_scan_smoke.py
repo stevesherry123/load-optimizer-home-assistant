@@ -25,6 +25,22 @@ async def main():
                 lambda call: notifications.append(call.data))
             hass.states.async_set("sensor.test_power", "0", {"unit_of_measurement": "W"})
             runtime = LegacyRuntime(hass)
+            source = SimpleNamespace(device_id="demo", platform="home_connect")
+            registry = SimpleNamespace(async_get=lambda entity: source)
+            def feedback(name, value, domain="binary_sensor", platform="home_connect"):
+                entity = f"{domain}.demo_dishcare_dishwasher_option_{name}"
+                hass.states.async_set(entity, value)
+                return SimpleNamespace(entity_id=entity, domain=domain, disabled=False, platform=platform)
+            entries = [feedback("extradry", "off"), feedback("halfload", "unknown"),
+                       feedback("hygieneplus", "on", "switch"), feedback("intensivzone", "on", platform="other")]
+            with patch("custom_components.load_optimizer.legacy_runtime.er.async_get", return_value=registry), patch(
+                    "custom_components.load_optimizer.legacy_runtime.er.async_entries_for_device",
+                    return_value=entries) as lookup:
+                assert runtime._observed_options(None) == {}
+                assert runtime._observed_options("sensor.demo") == {"extradry": False}
+                lookup.assert_called_once_with(registry, "demo")
+                entries.append(feedback("extradry", "on"))
+                assert runtime._observed_options("sensor.demo") == {}
             runtime.store = SimpleNamespace(async_load=AsyncMock(return_value=None), async_save=AsyncMock())
             options = {"instances": [{"id": "1", "power_sensor": "sensor.test_power"}]}
             original = app_runtime.update_instance

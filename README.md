@@ -17,7 +17,22 @@ power and which prices are available inside your window.
 [View real dashboard examples](docs/gallery.md) · [See how scheduling works](docs/how-it-works.md) or
 [set up the starter dashboard](docs/dashboard.md#start-with-one-appliance).
 
-## What's new in 1.11.1
+## What's new in 1.11.2
+
+Each appliance's **Optimizer Status** sensor now reports forecast accuracy
+by programme in the `forecast_accuracy` attribute. Tracking begins after
+upgrade. Manual runs without a matched forecast count as unquoted.
+
+For duration (minutes), energy (kWh) and electricity cost (pence), `n` counts
+matched readings, `bias` is the average measured value minus the forecast,
+and `mae` is the mean absolute error. Positive bias means the estimate was
+too low. Missing readings do not count as zero. Totals outlast the 20 recent
+observations and clear when the appliance's learning data is reset.
+
+Compatible Bosch option sensors provide additional evidence for future
+comparisons. This release keeps scheduling and prediction rules unchanged.
+
+### Included since 1.11.1
 
 Completed washes now use the measurement from the same scan even when the
 dashboard sensors refresh at different times. The last unmatched forecast can

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.2
+
+- Track forecast accuracy by programme for all learned appliances. Report
+  sample counts and errors separately for duration, energy and electricity cost.
+- Count excluded, unquoted and incomplete comparisons separately. Retain the
+  first matched energy comparison using five usable minute profiles.
+- Record available Bosch option feedback at quotation and capture without
+  changing scheduling, automatic permissions or forecast calculations.
+- Tracking begins after upgrade. No configuration changes are required.
+
 ## 1.11.1
 
 - Match completed washes to the same scan before individual sensors refresh.

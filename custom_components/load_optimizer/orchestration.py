@@ -24,6 +24,7 @@ from homeassistant.util.json import load_json_object
 
 from .const import DOMAIN
 from .legacy.app_runtime import APP_VERSION, confirmed_capture_program, schedule_constraints
+from .legacy.cycle_monitor import model_evidence, options as observed_options
 from .legacy.costing import (
     QUOTE_TARIFF_OVERRIDE_SOURCES, QUOTE_TARIFF_PERIOD_LIMIT,
     operational_overnight_window, parse_clock,
@@ -810,6 +811,15 @@ class NativeOrchestrator:
                 saved["estimated_net_benefit_pence"] = benefit
             if rates := self._quote_tariff_evidence(attributes.get("tariff_evidence"), saved):
                 saved["tariff_evidence"] = rates
+        # The quoted option may differ from the automatic selection. Never borrow its model.
+        saved.update(model_evidence(quote))
+        if observed := observed_options(attributes.get("observed_options")):
+            saved["observed_options"] = observed
+        for key in ("energy_kwh", "energy_cost_pence"):
+            value = quote.get(key)
+            if (type(value) in (int, float) and -float("inf") < value < float("inf")
+                    and (key != "energy_kwh" or value > 0)):
+                saved[key] = value
         evidence = {"recommendation_quote": saved}
         alternatives = []
         seen = {saved["program"]}
@@ -1493,14 +1503,15 @@ class NativeOrchestrator:
             quote = request.get("recommendation_quote") or {}
             tariff = quote.get("tariff_evidence") or {}
             periods = tariff.get("periods") or []
-            forecast_energy = tariff.get("energy_kwh")
+            forecast_energy = tariff.get("energy_kwh", quote.get("energy_kwh"))
             if forecast_energy is None and periods and len(periods) == tariff.get("period_count"):
                 forecast_energy = round(sum(row["energy_kwh"] for row in periods), 6)
             forecast = {
                 "program": identity["program"], "mode": request.get("mode"),
                 "start": request.get("start"), "finish": request.get("finish"),
                 "quoted_cost_pence": quote.get("estimated_cost_pence"),
-                "electricity_cost_pence": tariff.get("energy_cost_pence"),
+                **model_evidence(quote),
+                "electricity_cost_pence": tariff.get("energy_cost_pence", quote.get("energy_cost_pence")),
                 "energy_kwh": forecast_energy,
                 "attempt": identity["attempt"], "build_version": snapshot.get("build_version"),
             }

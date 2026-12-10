@@ -63,7 +63,13 @@ async def main():
                 attempt = Clock.current
                 controller.state.update(last_attempt=attempt.isoformat(), run_history=[],
                     last_start_decision_snapshot={'action': 'execute', 'captured_at': attempt.isoformat(),
-                                                  'request': {'program': 'Eco50'}})
+                                                  'request': {'program': 'Eco50', 'mode': 'automatic',
+                                                      'recommendation_quote': {'program': 'Eco50',
+                                                          'start': attempt.isoformat(),
+                                                          'finish': (attempt + timedelta(minutes=8)).isoformat(),
+                                                          'energy_kwh': 0.12, 'energy_cost_pence': 0,
+                                                          'power_profile_basis': 'minute_energy_v1',
+                                                          'minute_profile_sample_count': 5}}})
                 for minute in range(1, 9):
                     Clock.current = attempt + timedelta(minutes=minute)
                     if minute == 3:
@@ -79,6 +85,11 @@ async def main():
                 assert learned['program_models']['Eco50']['runs'] == 2
                 assert learned['program_models']['Default']['runs'] == 2
                 assert learned['program_models']['Eco50']['recent_cycles'][-1]['minute_energy_profile']
+                observation = learned['cycle_observations'][0]
+                assert observation['forecast']['runtime_minutes'] == 8
+                assert observation['mode'] == 'automatic'
+                assert learned['first_minute_comparisons']['Eco50'] == observation
+                assert learned['forecast_totals']['Eco50']['captures'] == 1
                 reloaded = LegacyRuntime(hass)
                 await reloaded.async_load()
                 assert reloaded.state == restored.state

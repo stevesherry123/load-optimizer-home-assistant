@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .config_validation import ConfigurationError, appliance_document
 from .prediction import recent_prediction
 from .capture_cost import advance_cost, remember_rates
+from . import cycle_monitor
 from .minute_profile import capture as capture_minute_profile, chart_points, program_options, option_snapshot, validate as valid_minute_profile
 
 try:
@@ -27,7 +28,7 @@ except ImportError:  # Running as /app/main.py in the Home Assistant container.
     from costing import TariffDataUnavailable, non_energy_cost_breakdown, normalize_tariff_periods, operational_overnight_window, overlay_price_window, recommend_cycle, tariff_periods_from_entity
     from observability import EventEngine, configure_logging as configure_event_logging
 
-APP_VERSION = "1.11.1"
+APP_VERSION = "1.11.2"
 HEARTBEAT_INTERVAL_SECONDS = 300
 FULL_REPUBLISH_INTERVAL_SECONDS = 900
 LAST_HEARTBEAT_AT: datetime | None = None
@@ -2207,6 +2208,10 @@ def publish_cost_entities(
             else recommendation.get("program") if recommendation_ready
             else recommendation_status
         )
+        def with_models(rows):
+            return [{**row, **result.get("forecast_models", {}).get(row.get("program"), {})}
+                    for row in rows]
+
         attributes = {
             "friendly_name": f"{name} {intent.title()} Recommendation",
             "icon": icon,
@@ -2216,6 +2221,7 @@ def publish_cost_entities(
             "reason": recommendation_reason,
             "program": recommendation.get("program"),
             "candidate_program": recommendation.get("program"),
+            "observed_options": result.get("observed_options", {}),
             "start": recommendation.get("start"),
             "finish": recommendation.get("finish"),
             "seconds_until_start": recommendation.get("seconds_until_start"),
@@ -2229,6 +2235,7 @@ def publish_cost_entities(
             "saving_vs_now_pence": rounded_pence(recommendation.get("saving_vs_now_pence")) if recommendation_ready else None,
             "energy_kwh": recommendation.get("energy_kwh"),
             "energy_kwh_per_minute": recommendation.get("energy_kwh_per_minute"),
+            **result.get("forecast_models", {}).get(recommendation.get("program"), {}),
             "confidence": recommendation.get("confidence"),
             "ready_to_start": recommendation_ready_to_start,
             "window_active": window_active,
@@ -2249,11 +2256,12 @@ def publish_cost_entities(
             "is_overnight_start": recommendation.get("is_overnight_start"),
             "is_daytime_start": recommendation.get("is_daytime_start"),
             "decision_policy": result.get("decision_policy"),
-            "program_options": [] if result.get("blocked_window_source_ready") is False else recommendation.get("program_options", []),
-            "display_program_options": recommendation.get(
-                "display_program_options",
-                recommendation.get("program_options", []),
+            "program_options": [] if result.get("blocked_window_source_ready") is False else with_models(
+                recommendation.get("program_options", [])
             ),
+            "display_program_options": with_models(recommendation.get(
+                "display_program_options", recommendation.get("program_options", [])
+            )),
         }
         if (recommendation_status == "ready" and recommendation_ready
                 and intent in ("overnight", "negative_price") and "tariff_evidence" in recommendation):
@@ -2699,7 +2707,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
             "program": instance.get("program") or program, "start": instance["cycle_start"],
             "finish": now.isoformat(), "exclusion_reason": "delayed_start_not_washing",
         }
-        for key in ("cycle_start", "capture_epoch", "capture_rates", "capture_pence", "start_energy", "peak_power", "samples", "profile", "below_threshold",
+        for key in ("cycle_start", "option_evidence", "capture_epoch", "capture_rates", "capture_pence", "start_energy", "peak_power", "samples", "profile", "below_threshold",
                     "finish_candidate", "program", "capture_interrupted", "capture_interrupted_at",
                     "capture_power_gap", "power_source_missing_since", "capture_program_options", "capture_program_options_changed", "capture_program_identity", "capture_program_conflict"):
             instance.pop(key, None)
@@ -2708,7 +2716,11 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         if not instance.get("cycle_start"):
             instance.update(cycle_start=now.isoformat(), capture_epoch=now.timestamp(), start_energy=energy, peak_power=power, samples=0, profile=[], below_threshold=0,
                             capture_program_options=program_options(program_entity))
+            instance["option_evidence"] = {"start": dict(config.get("observed_options") or {})}
             EVENTS.info("LO-CYCLE-START", "Cycle capture started", instance_id=instance_id, instance_name=name, power_w=power, program=program)
+        evidence = instance.get("option_evidence")
+        if evidence is not None and evidence["start"] != (config.get("observed_options") or {}):
+            evidence["changed_or_unavailable"] = True
         observed_options = program_options(program_entity)
         previous_options = instance.get("capture_program_options", {"status": "not_exposed", "values": {}})
         if previous_options["status"] == "not_exposed" and observed_options["status"] == "observed":
@@ -2766,6 +2778,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
                 "start": instance["cycle_start"],
                 "program_options": instance.get("capture_program_options", {"status": "not_exposed", "values": {}}),
                 "program_options_changed": bool(instance.get("capture_program_options_changed")),
+                "option_evidence": instance.get("option_evidence", {}),
                 "runtime_minutes": round((finish - start).total_seconds() / 60, 1),
                 "energy_kwh": energy_kwh,
                 "energy_source": energy_source,
@@ -2811,7 +2824,10 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
                 update_program_model(instance, last)
                 instance["runs"] = int(instance.get("runs", 0)) + 1
                 EVENTS.info("LO-CYCLE-COMPLETE", "Cycle learned successfully", instance_id=instance_id, program=last.get("program"), runtime_minutes=last.get("runtime_minutes"), energy_kwh=last.get("energy_kwh"), total_runs=instance["runs"])
-            for key in ("cycle_start", "capture_epoch", "capture_rates", "capture_pence", "start_energy", "peak_power", "samples", "profile", "below_threshold", "finish_candidate", "program", "capture_interrupted", "capture_interrupted_at", "capture_power_gap", "power_source_missing_since", "capture_program_options", "capture_program_options_changed", "capture_program_identity", "capture_program_conflict"):
+            matched = confirmed_capture_program(config, last["start"], now)
+            snapshot = (config.get("program_execution_evidence") or {}).get("snapshot") if matched else None
+            cycle_monitor.record(instance, last, snapshot, APP_VERSION)
+            for key in ("cycle_start", "option_evidence", "capture_epoch", "capture_rates", "capture_pence", "start_energy", "peak_power", "samples", "profile", "below_threshold", "finish_candidate", "program", "capture_interrupted", "capture_interrupted_at", "capture_power_gap", "power_source_missing_since", "capture_program_options", "capture_program_options_changed", "capture_program_identity", "capture_program_conflict"):
                 instance.pop(key, None)
     if instance.get("cycle_start") and program != "unknown":
         instance["program"] = program
@@ -2827,6 +2843,7 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         "friendly_name": f"{name} Optimizer Status", "icon": "mdi:progress-wrench",
         "power_sensor": config["power_sensor"] or None, "energy_sensor": config["energy_sensor"] or None,
         "health_status": "configuration_required" if not configured else "power_source_unavailable" if power is None else "configured",
+        "forecast_accuracy": cycle_monitor.summary(instance.get("forecast_totals", {})),
         "energy_source_status": energy_source_status,
         "cycle_state": cycle_state,
         "capture_learning_excluded": bool(instance.get("capture_power_gap")),
@@ -3082,6 +3099,10 @@ def update_instance(token: str, database: dict, config: dict, now: datetime | No
         "blocked_window_source_ready": blocked_source_ready,
         "automatic_block_reason": None if blocked_source_ready else "blocked_window_source_unavailable",
     })
+    cost_result["observed_options"] = config.get("observed_options") or {}
+    cost_result["forecast_models"] = {
+        summary["program"]: cycle_monitor.model_evidence(summary) for summary in summaries
+    }
     cost_result["commissioning"] = {
         "power": power is not None,
         "learned": any(row["learned"] for row in catalogue),

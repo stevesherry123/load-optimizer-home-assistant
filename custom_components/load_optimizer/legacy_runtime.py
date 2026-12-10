@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlparse
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -137,6 +138,7 @@ class LegacyRuntime:
                 self._timezones[name] = zone
         for config in configs:
             config["window_timezone"] = self.hass.config.time_zone
+            config["observed_options"] = self._observed_options(config.get("program_sensor"))
         await self.hass.async_add_executor_job(self._prepare_instances, options, configs, now)
         await self._async_prefetch_calendar_events(configs, now)
         signature = await self.hass.async_add_executor_job(self._scan_instances, options, configs, now)
@@ -158,6 +160,28 @@ class LegacyRuntime:
             },
             message=None if configs else "Configure learned appliance instances to enable compatibility publishing.",
         )
+
+    def _observed_options(self, program_sensor: str | None) -> dict[str, bool]:
+        """Read binary feedback on the programme device only, never command switches."""
+        if not program_sensor:
+            return {}
+        registry = er.async_get(self.hass)
+        source = registry.async_get(program_sensor)
+        if source is None or not source.device_id:
+            return {}
+        values = {}
+        for entry in er.async_entries_for_device(registry, source.device_id):
+            if entry.domain != "binary_sensor" or entry.disabled or entry.platform != source.platform:
+                continue
+            key = entry.entity_id.rpartition("_dishcare_dishwasher_option_")[2]
+            if key not in app_runtime.cycle_monitor.OPTION_KEYS:
+                continue
+            state = self.hass.states.get(entry.entity_id)
+            if key in values or not state or state.state not in ("on", "off"):
+                values[key] = None
+            else:
+                values[key] = state.state == "on"
+        return app_runtime.cycle_monitor.options(values)
 
     def _scan_instances(self, options: dict, configs: list[dict], now: datetime) -> str:
         """Keep the legacy engine's module-level adapters isolated per worker."""

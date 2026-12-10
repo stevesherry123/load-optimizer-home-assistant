@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 SOURCE = Path(__file__).resolve().parents[1] / "custom_components/load_optimizer/orchestration.py"
 sys.path.insert(0, str(SOURCE.parent))
+from legacy.cycle_monitor import model_evidence, options as observed_options
 from legacy.app_runtime import APP_VERSION, confirmed_capture_program, schedule_constraints
 from legacy.costing import (QUOTE_TARIFF_OVERRIDE_SOURCES, QUOTE_TARIFF_PERIOD_LIMIT,
                             recommend_cycle, operational_overnight_window, parse_clock)
@@ -27,7 +28,7 @@ namespace = {
     "dt_util": SimpleNamespace(as_local=lambda now: now.astimezone(ZoneInfo("Europe/London"))),
     "Any": object, "Callable": object, "HomeAssistant": object, "ConfigEntry": object,
     "OrchestrationMigration": object, "Event": object, "callback": lambda fn: fn,
-    "schedule_constraints": schedule_constraints, "APP_VERSION": APP_VERSION,
+    "observed_options": observed_options, "model_evidence": model_evidence, "schedule_constraints": schedule_constraints, "APP_VERSION": APP_VERSION,
     "confirmed_capture_program": confirmed_capture_program,
     "operational_overnight_window": operational_overnight_window, "parse_clock": parse_clock,
     "QUOTE_TARIFF_OVERRIDE_SOURCES": QUOTE_TARIFF_OVERRIDE_SOURCES,
