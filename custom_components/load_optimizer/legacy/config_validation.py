@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from copy import deepcopy
 from functools import lru_cache
+import json
 import math
 import re
 import textwrap
@@ -276,3 +277,118 @@ def validate_appliance_options(options: dict[str, Any]) -> ApplianceConfiguratio
                 raise ConfigurationError("instances_yaml", label + "check programme classification and costs.") from error
         configs.append(instance_config_from_entry(entry, index, options))
     return ApplianceConfiguration(configs, options)
+
+
+def _replace_yaml_fields(source, node, fields):
+    """Replace scalar values at their source positions, retaining comments and layout."""
+    pairs = {key.value: value for key, value in node.value}
+    edits = []
+    additions = {}
+    for key, value in fields.items():
+        encoded = json.dumps(value, ensure_ascii=False)
+        if key in pairs:
+            old = pairs[key]
+            edits.append((old.start_mark.index, old.end_mark.index, encoded))
+        else:
+            additions[key] = encoded
+    if additions:
+        if node.flow_style:
+            start = node.start_mark.index + 1
+            text = ", ".join(f'{json.dumps(k)}: {v}' for k, v in additions.items())
+            text += ", " if pairs else ""
+        else:
+            first_key = node.value[0][0].start_mark
+            start = first_key.index
+            newline = "\r\n" if "\r\n" in source else "\n"
+            indent = newline + " " * first_key.column
+            text = indent.join(f"{k}: {v}" for k, v in additions.items()) + indent
+        edits.append((start, start, text))
+    for start, end, replacement in sorted(edits, reverse=True):
+        source = source[:start] + replacement + source[end:]
+    return source
+
+
+def _patch_policy_document(source, index, position, fields):
+    """Validation has already bounded this document and rejected aliases."""
+    tree = yaml.compose(source, Loader=_ConfigLoader)
+    if isinstance(tree, yaml.MappingNode):
+        keys = {k.value: v for k, v in tree.value}
+        if "instances_yaml" in keys:
+            nested = keys["instances_yaml"]
+            if isinstance(nested, yaml.ScalarNode):
+                updated = _patch_policy_document(nested.value, index, position, fields)
+                start, end = nested.start_mark.index, nested.end_mark.index
+                replacement = json.dumps(updated, ensure_ascii=False)
+                if nested.style == "|":
+                    # Patch the literal block in place, keeping its indentation and header.
+                    body_start = source.index("\n", start) + 1
+                    body = _patch_policy_document(source[body_start:end], index, position, fields)
+                    return source[:body_start] + body + source[end:]
+                if nested.style in ("|", ">"):
+                    header = source[start:end].splitlines()[0]
+                    if "#" in header:
+                        replacement += "  #" + header.split("#", 1)[1]
+                    replacement += "\r\n" if "\r\n" in source else "\n"
+                return source[:start] + replacement + source[end:]
+            tree = nested
+        if isinstance(tree, yaml.MappingNode):
+            tree = next(v for k, v in tree.value if k.value == "instances")
+    appliance = tree.value[index]
+    policies = next((v for k, v in appliance.value if k.value == "program_policies"), None)
+    if policies is None:
+        return _replace_yaml_fields(source, appliance, {"program_policies": [fields]})
+    if position is not None:
+        return _replace_yaml_fields(source, policies.value[position], fields)
+    # Insert a new row at the beginning. Existing policy order is preserved.
+    row = json.dumps(fields, ensure_ascii=False)
+    if policies.flow_style:
+        start = policies.start_mark.index + 1
+        addition = row + (", " if policies.value else "")
+    else:
+        start = policies.start_mark.index
+        newline = "\r\n" if "\r\n" in source else "\n"
+        addition = "- " + row + newline + " " * policies.start_mark.column
+    return source[:start] + addition + source[start:]
+
+
+def edit_program_policy(options, instance_id, program, changes):
+    """Edit a copy and revalidate, preserving wrappers and unrelated settings."""
+    from .app_runtime import normalise_program, normalise_program_policy
+
+    config = validate_appliance_options(options)
+    index = next((i for i, item in enumerate(config.instances)
+                  if item["instance_id"] == instance_id), None)
+    if index is None or not program or normalise_program(program) == "unknown":
+        raise ConfigurationError("instances_yaml", "Choose a known appliance and programme.")
+    raw = options["instances_yaml"]
+    entries, _ = appliance_document(raw)
+    expected = deepcopy(entries)
+    policies = expected[index].setdefault("program_policies", [])
+    position = next((i for i, row in enumerate(policies)
+                     if normalise_program(row["program"]) == program), None)
+    previous = policies[position] if position is not None else None
+    policy = dict(previous or {"program": program, "enabled": False,
+                               "allow_normal_recommendation": False, "allow_negative_price_run": False})
+    defaults = normalise_program_policy(policy)
+    for key in ("enabled", "classification", "preference_rank", "allow_normal_recommendation",
+                "allow_negative_price_run"):
+        if key in changes and changes[key] != defaults[key]:
+            policy[key] = changes[key]
+    if policy.get("classification") == "disabled" and policy != previous:
+        policy.update(enabled=False, allow_normal_recommendation=False, allow_negative_price_run=False)
+    if policy == previous:
+        return raw
+    if previous is None:
+        policies.insert(0, policy)
+        fields = policy
+    else:
+        policies[position] = policy
+        fields = {key: value for key, value in policy.items() if previous.get(key) != value}
+    if isinstance(raw, list):
+        result = expected
+    else:
+        result = _patch_policy_document(raw, index, position, fields)
+    if appliance_document(result)[0] != expected:
+        raise ConfigurationError("instances_yaml", "The programme edit could not preserve the document.")
+    validate_appliance_options({**options, "instances_yaml": result})
+    return result

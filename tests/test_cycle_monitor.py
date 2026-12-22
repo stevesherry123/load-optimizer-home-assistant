@@ -30,6 +30,20 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(errors["energy_kwh"], dict(n=1, bias=.5, mae=.5))
         self.assertEqual(errors["electricity_cost_pence"], dict(n=1, bias=-2, mae=2))
 
+    def test_legacy_interval_quote_complete_and_truncated(self):
+        del self.quote["energy_kwh"]
+        self.quote["tariff_evidence"] = {"energy_cost_pence": -2, "period_count": 2,
+                                         "periods": [{"energy_kwh": 0.4}, {"energy_kwh": 0.6}]}
+        for count, expected in ((2, 1.0), (3, None)):
+            self.quote["tariff_evidence"]["period_count"] = count
+            record(self.instance, dict(self.cycle, start=str(count), energy_kwh=0.9), self.snapshot, "test")
+            saved = self.instance["cycle_observations"][0]["forecast"]
+            self.assertEqual(saved["energy_kwh"], expected)
+            self.assertEqual(saved["electricity_cost_pence"], -2)
+        errors = summary(self.instance["forecast_totals"])["NewCycle"]["errors"]
+        self.assertEqual(errors["energy_kwh"]["n"], 1)
+        self.assertEqual(errors["electricity_cost_pence"]["n"], 2)
+
     def test_unmatched_excluded_and_conflicting(self):
         for i, program in enumerate(("unknown", "Default", "Another")):
             record(self.instance, dict(self.cycle, start=str(i), program=program), self.snapshot, "test")

@@ -45,6 +45,28 @@ def _duration(quote):
     return None
 
 
+def quoted_consumption(quote):
+    """Read saved consumption and electricity cost, including older interval quotes."""
+    quote = quote if isinstance(quote, dict) else {}
+    tariff = quote.get("tariff_evidence")
+    tariff = tariff if isinstance(tariff, dict) else {}
+    energy = tariff.get("energy_kwh")
+    if not number(energy) or energy < 0:
+        energy = quote.get("energy_kwh")
+    if not number(energy) or energy < 0:
+        energy = None
+        rows = tariff.get("periods")
+        count = tariff.get("period_count")
+        if (isinstance(rows, list) and rows and type(count) is int and len(rows) == count
+                and all(isinstance(row, dict) and number(row.get("energy_kwh"))
+                        and row["energy_kwh"] >= 0 for row in rows)):
+            energy = round(sum(row["energy_kwh"] for row in rows), 6)
+    cost = tariff.get("energy_cost_pence")
+    if not number(cost):
+        cost = quote.get("energy_cost_pence")
+    return {"energy_kwh": energy, "electricity_cost_pence": cost if number(cost) else None}
+
+
 def record(instance, cycle, snapshot, build):
     """The caller supplies a snapshot only after matching a confirmed native start."""
     program = cycle.get("program") or "unknown"
@@ -58,13 +80,10 @@ def record(instance, cycle, snapshot, build):
     forecast = None
     if (not excluded and not cycle.get("program_identity_conflict") and program != "unknown" and request.get("program") == program
             and quote.get("program") == program):
-        tariff = quote.get("tariff_evidence") or {}
-        tariff = tariff if isinstance(tariff, dict) else {}
         forecast = {
             "start": quote.get("start"), "finish": quote.get("finish"),
             "runtime_minutes": _duration(quote),
-            "energy_kwh": tariff.get("energy_kwh", quote.get("energy_kwh")),
-            "electricity_cost_pence": tariff.get("energy_cost_pence", quote.get("energy_cost_pence")),
+            **quoted_consumption(quote),
             **model_evidence(quote),
         }
     row = {

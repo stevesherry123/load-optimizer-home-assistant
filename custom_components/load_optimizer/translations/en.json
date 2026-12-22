@@ -87,7 +87,8 @@
       "invalid_timezone": "Enter a valid timezone, for example Europe/London.",
       "invalid_number": "Enter a finite number. Slot length must be a whole number of minutes.",
       "invalid_appliance_configuration": "Correct the configuration using the details above.",
-      "invalid_charging_mode": "Choose required or opportunistic charging."
+      "invalid_charging_mode": "Choose required or opportunistic charging.",
+      "policy_changed": "Appliance settings changed. Reopen the editor to review the latest settings."
     },
     "step": {
       "init": {
@@ -99,7 +100,8 @@
           "optimisation": "Cost optimisation",
           "publishing": "Published data",
           "price_cap": "Price-cap benchmark",
-          "dishwasher_control": "Dishwasher control (optional)"
+          "dishwasher_control": "Dishwasher control (optional)",
+          "programmes": "Programme policies"
         },
         "menu_option_descriptions": {
           "ev": "Tariff, battery references, charging power, efficiency, target and deadline.",
@@ -107,7 +109,8 @@
           "optimisation": "Search horizon, forecast resolution and schedule preference weighting.",
           "publishing": "Choose whether detailed profiles, forecasts and diagnostics are exposed.",
           "price_cap": "Regional Ofgem default-tariff benchmark shown alongside dynamic prices.",
-          "dishwasher_control": "Home Connect entities used only for automatic dishwasher starting and verification."
+          "dishwasher_control": "Home Connect entities used only for automatic dishwasher starting and verification.",
+          "programmes": "Review observed programmes and change eligibility or preference."
         }
       },
       "appliances_tariff": {
@@ -193,11 +196,32 @@
           "bosch_remote_start_sensor": "Remote start sensor",
           "bosch_operation_state_sensor": "Operation state sensor"
         }
+      },
+      "programmes": {
+        "title": "Choose a programme",
+        "description": "Each name starts with its appliance ID. New programmes remain disabled until explicitly enabled.",
+        "data": {
+          "choice": "Appliance and programme"
+        }
+      },
+      "programme_edit": {
+        "title": "Review programme policy",
+        "description": "Appliance {appliance} · {programme}. Lower ranks are preferred. Disabled classification clears eligibility. Extra runs use separate automatic permissions and limits. Review the changes before saving.",
+        "data": {
+          "classification": "Classification",
+          "enabled": "Enable this policy",
+          "preference_rank": "Preference rank (1–100)",
+          "allow_normal_recommendation": "Allow normal recommendations",
+          "allow_negative_price_run": "Allow extra free or negative-price runs"
+        }
       }
     },
     "abort": {
       "not_supported": "This optimizer type has no editable orchestration options.",
-      "no_pending_configuration": "Reopen configuration to review the appliance settings before saving."
+      "no_pending_configuration": "Reopen configuration to review the appliance settings before saving.",
+      "check_appliances": "Check Appliances and tariff for invalid settings or a full policy list.",
+      "no_programmes": "No programmes found. Run a cycle or add a programme in Appliances and tariff.",
+      "policy_changed": "Appliance settings changed. Reopen the editor to review the latest settings."
     }
   },
   "entity": {

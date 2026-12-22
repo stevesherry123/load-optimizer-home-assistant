@@ -35,7 +35,7 @@ except ImportError:
     from voluptuous_serialize import convert
 
 from custom_components.load_optimizer.legacy import app_runtime
-from custom_components.load_optimizer.config_flow import _appliance_review
+from custom_components.load_optimizer.config_flow import _appliance_review, _programme_suggestions
 from custom_components.load_optimizer.legacy.config_validation import validate_appliance_options
 from custom_components.load_optimizer.orchestration import LEGACY_CONFIG_HELPERS
 
@@ -164,6 +164,21 @@ async def verify_appliance_editing(hass, entry, coordinator, example):
     options_before = dict(entry.options)
     memory_before = deepcopy(coordinator.legacy_runtime.state)
     ids_before = identities(hass, entry.entry_id)
+    guided = await hass.config_entries.options.async_init(entry.entry_id)
+    configure = hass.config_entries.options.async_configure
+    fid = guided["flow_id"]
+    picker = await configure(fid, {"next_step_id": "programmes"})
+    assert picker["step_id"] == "programmes", picker
+    convert(picker["data_schema"], custom_serializer=custom_serializer)
+    editor = await configure(fid, {"choice": "0"})
+    assert editor["step_id"] == "programme_edit"
+    convert(editor["data_schema"], custom_serializer=custom_serializer)
+    draft = editor["data_schema"]({})
+    draft["preference_rank"] = 82
+    review = await configure(fid, draft)
+    assert review["step_id"] == "appliance_review" and "82" in review["description_placeholders"]["summary"]
+    hass.config_entries.options.async_abort(fid)
+    assert dict(entry.options) == options_before and coordinator.legacy_runtime.state == memory_before
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     flow = await hass.config_entries.options.async_configure(
         flow["flow_id"], {"next_step_id": "appliances_tariff"}
@@ -205,6 +220,23 @@ async def verify_appliance_editing(hass, entry, coordinator, example):
     hass.states.async_set(energy.entity_id, energy.state, dict(energy.attributes))
     assert hass.data[DOMAIN][entry.entry_id] is coordinator
     assert coordinator.legacy_runtime.state == memory_before
+
+    candidate = {"instance_id": "88", "power_sensor": "sensor.demo_watts",
+                 "program_sensor": "sensor.demo_cycle", "program_policies": [{"program": "Eco50"}]}
+    original = deepcopy(candidate)
+    hass.states.async_set("sensor.demo_cycle", "Dishcare.Dishwasher.Program.NewWash")
+    hass.states.async_set("sensor.load_optimizer_88_power", "0", {"source_entity": "sensor.demo_watts"})
+    hass.states.async_set("sensor.load_optimizer_88_program", "idle", {"source_entity": "sensor.demo_cycle"})
+    hass.states.async_set("sensor.load_optimizer_88_learned_programs", "5", {"programs": [
+        {"program": name} for name in ("BSH.Common.EnumType.Program.Eco50", "NewWash",
+                                      "unknown", "Quick 45", "[link](private)") ]})
+    assert _programme_suggestions(hass, candidate) == ["NewWash", "Quick 45"]
+    assert candidate == original
+    hass.states.async_set("sensor.demo_cycle", "unavailable")
+    assert not _programme_suggestions(hass, dict(candidate, power_sensor="sensor.other"))
+    for entity in ("demo_cycle", "load_optimizer_88_power", "load_optimizer_88_program",
+                   "load_optimizer_88_learned_programs"):
+        hass.states.async_remove("sensor." + entity)
 
     hass.states.async_set("calendar.synthetic_first", "off")
     hass.states.async_set("event.synthetic_second", "ready", {"events": []})
@@ -250,6 +282,32 @@ async def verify_appliance_editing(hass, entry, coordinator, example):
     assert entry.options["tariff_entities"] == "sensor.synthetic_rates"
     assert identities(hass, entry.entry_id) == ids_before
     assert current.legacy_runtime.state["instances"]["1"]["runs"] == 1
+    assert current.legacy_runtime.state["instances"]["1"]["program_models"] == memory_before["instances"]["1"]["program_models"]
+    assert not current.orchestrator.state["auto_mode_enabled"]
+    assert not current.orchestrator.state["auto_negative_price_enabled"]
+    assert current.orchestrator.state["request"] is None
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    fid = flow["flow_id"]
+    await configure(fid, {"next_step_id": "programmes"})
+    editor = await configure(fid, {"choice": "0"})
+    draft = editor["data_schema"]({})
+    draft["preference_rank"] = 82
+    preview = await configure(fid, draft)
+    assert preview["step_id"] == "appliance_review"
+    previous = dict(entry.options)
+    current.orchestrator.state["request"] = {"mode": "overnight"}
+    blocked = await configure(fid, {})
+    assert blocked["errors"] == {"base": "appliance_request_pending"}
+    assert dict(entry.options) == previous
+    current.orchestrator.state["request"] = None
+    saved = await configure(fid, {})
+    assert saved["type"] == "create_entry", saved
+    await hass.async_block_till_done()
+    current = hass.data[DOMAIN][entry.entry_id]
+    rows = validate_appliance_options(dict(entry.options)).instances
+    assert any(row["preference_rank"] == 82 for row in rows[0]["program_policies"])
+    assert entry.options["tariff_entities"] == previous["tariff_entities"]
+    assert identities(hass, entry.entry_id) == ids_before
     assert current.legacy_runtime.state["instances"]["1"]["program_models"] == memory_before["instances"]["1"]["program_models"]
     assert not current.orchestrator.state["auto_mode_enabled"]
     assert not current.orchestrator.state["auto_negative_price_enabled"]
