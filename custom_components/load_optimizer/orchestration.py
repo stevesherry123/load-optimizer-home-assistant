@@ -24,7 +24,7 @@ from homeassistant.util.json import load_json_object
 
 from .const import DOMAIN
 from .legacy.app_runtime import APP_VERSION, confirmed_capture_program, schedule_constraints
-from .legacy.cycle_monitor import model_evidence, options as observed_options
+from .legacy.cycle_monitor import model_evidence, options as observed_options, quoted_consumption
 from .legacy.costing import (
     QUOTE_TARIFF_OVERRIDE_SOURCES, QUOTE_TARIFF_PERIOD_LIMIT,
     operational_overnight_window, parse_clock,
@@ -399,8 +399,13 @@ class NativeOrchestrator:
                 if changed_keys or "planning_coverage" not in request:
                     previous_program, previous_start = request.get("program"), request.get("start")
                     schedule_changed = bool(changed_keys & {"program", "start", "finish"})
-                    estimate_changed = bool(changed_keys & {"recommendation_quote", "cost_pence", "net_benefit_pence",
+                    estimate_changed = bool(changed_keys & {"cost_pence", "net_benefit_pence",
                                                            "operating_cost_breakdown", "unconfigured_costs", "plan_reason"})
+                    if "recommendation_quote" in changed_keys:
+                        previous_quote = request.get("recommendation_quote") or {}
+                        current_quote = plan.get("recommendation_quote") or {}
+                        estimate_changed |= quoted_consumption(previous_quote) != quoted_consumption(current_quote)
+                        estimate_changed |= previous_quote.get("tariff_evidence") != current_quote.get("tariff_evidence")
                     for key in quote_keys:
                         if key not in plan:
                             request.pop(key, None)
@@ -1501,18 +1506,12 @@ class NativeOrchestrator:
         if identity and (not measurement or measurement["program"] in (identity["program"], "unknown", None)):
             request = snapshot["request"]
             quote = request.get("recommendation_quote") or {}
-            tariff = quote.get("tariff_evidence") or {}
-            periods = tariff.get("periods") or []
-            forecast_energy = tariff.get("energy_kwh", quote.get("energy_kwh"))
-            if forecast_energy is None and periods and len(periods) == tariff.get("period_count"):
-                forecast_energy = round(sum(row["energy_kwh"] for row in periods), 6)
             forecast = {
                 "program": identity["program"], "mode": request.get("mode"),
                 "start": request.get("start"), "finish": request.get("finish"),
                 "quoted_cost_pence": quote.get("estimated_cost_pence"),
                 **model_evidence(quote),
-                "electricity_cost_pence": tariff.get("energy_cost_pence", quote.get("energy_cost_pence")),
-                "energy_kwh": forecast_energy,
+                **quoted_consumption(quote),
                 "attempt": identity["attempt"], "build_version": snapshot.get("build_version"),
             }
         history = self.state.get("cycle_comparison_history") or []

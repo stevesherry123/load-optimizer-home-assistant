@@ -10,11 +10,55 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "custom_components/load_optimizer"))
 from legacy.app_runtime import instance_configs, normalise_program_policy, parse_instances_yaml
 from legacy.config_validation import (
-    MAX_CONFIG_BYTES, ConfigurationError, appliance_document, validate_appliance_options,
+    MAX_CONFIG_BYTES, ConfigurationError, appliance_document, validate_appliance_options, edit_program_policy,
 )
 
 
 class ConfigurationValidationTests(unittest.TestCase):
+    def test_guided_policy_preserves_wrapper_alias_and_other_appliance(self):
+        original = [{"id": "2", "power_sensor": "sensor.first"}, {"id": "7",
+                     "power_sensor": "sensor.second", "program_policies": [{
+                         "program": "Dishcare.Dishwasher.Program.Eco50", "wear_cost_pence": 4,
+                         "allow_negative_price_run": True}]}]
+        raw = json.dumps({"instances_yaml": json.dumps({"instances": original}), "scan_interval": 90})
+        result = edit_program_policy({"instances_yaml": raw}, "7", "Eco50",
+                                     {"preference_rank": 4, "wear_cost_pence": 99})
+        rows, wrapped = appliance_document(result)
+        self.assertEqual(wrapped["scan_interval"], 90)
+        self.assertEqual(rows[0], original[0])
+        self.assertEqual(rows[1]["program_policies"], [dict(original[1]["program_policies"][0], preference_rank=4)])
+
+    def test_rank_edit_and_noop_preserve_annotated_multi_appliance_text(self):
+        raw = ("# kitchen\n- id: '2' # original identity\n  power_sensor: sensor.first\n"
+               "  program_policies:\n    - program: Eco50 # measured name\n"
+               "      preference_rank: 7  # owner preference\n"
+               "# utility room\n- {id: '3', power_sensor: sensor.other}\n")
+        options = {"instances_yaml": raw}
+        defaults = {"enabled": True, "allow_normal_recommendation": False,
+                    "allow_negative_price_run": False, "classification": "unclassified"}
+        for prefix in ("", "instances_yaml: | # imported settings\n"):
+            source = prefix + ("".join("  " + line for line in raw.splitlines(True)) if prefix else raw)
+            options["instances_yaml"] = source
+            self.assertEqual(edit_program_policy(options, "2", "Eco50", dict(defaults, preference_rank=7)), source)
+            self.assertEqual(edit_program_policy(options, "2", "Eco50", dict(defaults, preference_rank=9)),
+                             source.replace("rank: 7", "rank: 9"))
+            added = edit_program_policy(options, "2", "Future", {})
+            self.assertIn("# owner preference", added)
+            self.assertIn("# utility room", added)
+            self.assertEqual(appliance_document(added)[0][0]["program_policies"][0]["program"], "Future")
+
+    def test_new_policy_is_opt_in_and_invalid_edits_fail(self):
+        source = [{"id": "9", "power_sensor": "sensor.demo"}]
+        opts = {"instances_yaml": source}
+        result = edit_program_policy(opts, "9", "Future", {})
+        policy = appliance_document(result)[0][0]["program_policies"][0]
+        for key in ("enabled", "allow_normal_recommendation", "allow_negative_price_run"):
+            self.assertFalse(policy[key])
+        self.assertNotIn("program_policies", source[0])
+        for target, rank in (("10", 1), ("9", 101)):
+            with self.assertRaises(ConfigurationError):
+                edit_program_policy(opts, target, "Future", {"preference_rank": rank})
+
     def setUp(self):
         self.appliance = {
             "id": "1", "power_sensor": "sensor.test_power", "energy_sensor": "sensor.test_energy",

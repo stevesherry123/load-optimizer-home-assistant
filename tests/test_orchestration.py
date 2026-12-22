@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 SOURCE = Path(__file__).resolve().parents[1] / "custom_components/load_optimizer/orchestration.py"
 sys.path.insert(0, str(SOURCE.parent))
-from legacy.cycle_monitor import model_evidence, options as observed_options
+from legacy.cycle_monitor import quoted_consumption, model_evidence, options as observed_options
 from legacy.app_runtime import APP_VERSION, confirmed_capture_program, schedule_constraints
 from legacy.costing import (QUOTE_TARIFF_OVERRIDE_SOURCES, QUOTE_TARIFF_PERIOD_LIMIT,
                             recommend_cycle, operational_overnight_window, parse_clock)
@@ -28,7 +28,7 @@ namespace = {
     "dt_util": SimpleNamespace(as_local=lambda now: now.astimezone(ZoneInfo("Europe/London"))),
     "Any": object, "Callable": object, "HomeAssistant": object, "ConfigEntry": object,
     "OrchestrationMigration": object, "Event": object, "callback": lambda fn: fn,
-    "observed_options": observed_options, "model_evidence": model_evidence, "schedule_constraints": schedule_constraints, "APP_VERSION": APP_VERSION,
+    "quoted_consumption": quoted_consumption, "observed_options": observed_options, "model_evidence": model_evidence, "schedule_constraints": schedule_constraints, "APP_VERSION": APP_VERSION,
     "confirmed_capture_program": confirmed_capture_program,
     "operational_overnight_window": operational_overnight_window, "parse_clock": parse_clock,
     "QUOTE_TARIFF_OVERRIDE_SOURCES": QUOTE_TARIFF_OVERRIDE_SOURCES,
@@ -236,6 +236,13 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first["periods"][0]["start"], quote["start"])
         self.assertEqual(first["periods"][-1]["end"], quote["finish"])
         self.assertNotIn("fixture", repr(first).lower())
+
+        events = deepcopy(self.scheduler.state["schedule_events"])
+        attrs.update(observed_options={"extradry": True}, prediction_sample_count=4)
+        self.put(entity, "Quick45", **attrs)
+        await self.scheduler.async_evaluate()
+        self.assertEqual(request["recommendation_quote"]["observed_options"], {"extradry": True})
+        self.assertEqual(self.scheduler.state["schedule_events"], events)
 
         rows[0].update(price_p_per_kwh=6, energy_cost_pence=3)
         rows[1].update(price_p_per_kwh=18, energy_cost_pence=9)
@@ -1660,6 +1667,15 @@ class OrchestrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]["measurement"]["energy_kwh"], .85)
         self.assertEqual(rows[0]["measurement"]["electricity_cost_pence"], 19.5)
         self.assertEqual(self.scheduler.store.async_save.await_args.args[0]["state"]["cycle_comparison_history"], rows)
+        tariff = request["recommendation_quote"]["tariff_evidence"]
+        tariff.pop("energy_kwh")
+        tariff.update(period_count=2, periods=[{"energy_kwh": .4}, {"energy_kwh": .5}])
+        for count, expected in ((2, .9), (3, None)):
+            tariff["period_count"] = count
+            self.scheduler._record_cycle_comparison(start, Clock.current)
+            recovered = self.scheduler.state["cycle_comparison_history"][0]["forecast"]
+            self.assertEqual(recovered["energy_kwh"], expected)
+            self.assertEqual(recovered["electricity_cost_pence"], 24)
         self.scheduler.state["capture_had_reported_run"] = True
         await self.scheduler._async_record_cycle_end(Clock.current - timedelta(minutes=5))
         latest = self.scheduler.state["cycle_comparison_history"][0]

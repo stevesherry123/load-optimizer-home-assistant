@@ -75,11 +75,35 @@ from .const import (
     PRICE_CAP_PAYMENT_METHODS,
     PRICE_UNITS,
 )
+from .legacy.app_runtime import PROGRAM_CLASSIFICATIONS, normalise_program, normalise_program_policy
 from .legacy.config_validation import (
     ApplianceConfiguration,
     ConfigurationError,
     validate_appliance_options,
+    edit_program_policy,
 )
+
+
+def _programme_suggestions(hass, item):
+    """Read current and learned names only for the appliance being reviewed."""
+    prefix = f"sensor.load_optimizer_{item['instance_id']}_"
+    source = item.get("program_sensor")
+    live = hass.states.get(source) if source else None
+    names = [live.state] if live else []
+    power = hass.states.get(prefix + "power")
+    program = hass.states.get(prefix + "program")
+    learned = hass.states.get(prefix + "learned_programs")
+    if (learned and power and program and item.get("power_sensor")
+            and power.attributes.get("source_entity") == item["power_sensor"]
+            and program.attributes.get("source_entity") == (source or None)):
+        rows = learned.attributes.get("programs")
+        if isinstance(rows, (list, tuple)):
+            names.extend(row.get("program") for row in rows if isinstance(row, dict))
+    configured = {normalise_program(row["program"]) for row in item["program_policies"]}
+    observed = {normalise_program(name) for name in names if isinstance(name, str)}
+    return sorted(name for name in observed - configured
+                  if name.casefold() not in {"unknown", "unavailable", "none", "idle"}
+                  and re.fullmatch(r"[\w][\w .-]{0,79}", name) and name == name.strip())
 
 
 def _appliance_review(hass, config: ApplianceConfiguration) -> str:
@@ -90,6 +114,11 @@ def _appliance_review(hass, config: ApplianceConfiguration) -> str:
     policy_count = 0
     for item in config.instances:
         policy_count += len(item["program_policies"])
+        if suggestions := _programme_suggestions(hass, item):
+            extra = f" (+{len(suggestions) - 8} more)" if len(suggestions) > 8 else ""
+            lines.append(f"Appliance {item['instance_id']} has observed programmes without a policy: "
+                         + ", ".join(suggestions[:8]) + extra
+                         + ". Review these names in programme policies. Discovery adds no permissions.")
         if not item["program_policies"]:
             lines.append(f"Appliance {item['instance_id']} has no programme policies; learning works but recommendations need an eligible policy.")
         for key, unit in (("power_sensor", "W"), ("energy_sensor", "kWh"),
@@ -454,6 +483,7 @@ class LoadOptimizerOptionsFlow(_ApplianceValidationFlow, config_entries.OptionsF
             step_id="init",
             menu_options=[
                 "appliances_tariff",
+                "programmes",
                 "optimisation",
                 "publishing",
                 "price_cap",
@@ -495,6 +525,65 @@ class LoadOptimizerOptionsFlow(_ApplianceValidationFlow, config_entries.OptionsF
             errors=errors,
             data_schema=vol.Schema(_ev_schema(self._existing)),
         )
+
+    async def async_step_programmes(self, user_input=None):
+        """Pick a configured or observed programme without changing the hub."""
+        if user_input is None:
+            self._policy_original = self._existing.get(CONF_INSTANCES_YAML)
+            try:
+                config = await self.hass.async_add_executor_job(validate_appliance_options, self._existing)
+            except ConfigurationError:
+                return self.async_abort(reason="check_appliances")
+            self._choices = {}
+            for item in config.instances:
+                known = {normalise_program(row["program"]): row for row in item["program_policies"]}
+                for name in _programme_suggestions(self.hass, item):
+                    known.setdefault(name, None)
+                for name, row in sorted(known.items()):
+                    self._choices[str(len(self._choices))] = (item["instance_id"], name, row)
+            if not self._choices:
+                return self.async_abort(reason="no_programmes")
+        else:
+            self._selection = self._choices[user_input["choice"]]
+            return await self.async_step_programme_edit()
+        choices = [{"value": key, "label": f"{instance} · {name}" + (" (new)" if row is None else "")}
+                   for key, (instance, name, row) in self._choices.items()]
+        return self.async_show_form(step_id="programmes", data_schema=vol.Schema({
+            vol.Required("choice"): selector.SelectSelector(selector.SelectSelectorConfig(
+                options=choices, mode=selector.SelectSelectorMode.DROPDOWN)),
+        }))
+
+    async def async_step_programme_edit(self, user_input=None):
+        instance, name, row = self._selection
+        policy = normalise_program_policy(row or {"program": name, "enabled": False})
+        flags = ("enabled", "allow_normal_recommendation", "allow_negative_price_run")
+        if user_input is not None:
+            if self._existing.get(CONF_INSTANCES_YAML) != self._policy_original:
+                return self.async_abort(reason="policy_changed")
+            try:
+                raw = await self.hass.async_add_executor_job(
+                    edit_program_policy, self._existing, instance, name, user_input)
+            except ConfigurationError:
+                return self.async_abort(reason="check_appliances")
+            if await self._async_prepare_appliances({**self._existing, CONF_INSTANCES_YAML: raw}):
+                return self.async_abort(reason="check_appliances")
+            self._appliance_pending = {CONF_INSTANCES_YAML: raw}
+            updated = normalise_program_policy({**(row or {}), **user_input, "program": name})
+            fields = ("classification", "preference_rank", *flags)
+            details = ", ".join(f"{key.replace('_', ' ')} {policy[key]} → {updated[key]}" for key in fields)
+            self._appliance_summary = (f"Appliance {instance}, programme {name}. {details}. "
+                                       "Eligibility changes can affect existing automatic schedules.\n\n"
+                                       + self._appliance_summary)
+            return await self.async_step_appliance_review()
+        return self.async_show_form(step_id="programme_edit",
+            description_placeholders={"appliance": instance, "programme": name},
+            data_schema=vol.Schema({
+                vol.Required("classification", default=policy["classification"]): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=sorted(PROGRAM_CLASSIFICATIONS))),
+                vol.Required("preference_rank", default=policy["preference_rank"]): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=100)),
+                **{vol.Required(key, default=policy[key]): bool for key in flags},
+            }))
 
     async def async_step_appliances_tariff(
         self, user_input: dict[str, Any] | None = None
@@ -583,6 +672,8 @@ class LoadOptimizerOptionsFlow(_ApplianceValidationFlow, config_entries.OptionsF
         """Do not reload learned-hub settings during a capture or queued start."""
         if self.config_entry.data.get(CONF_LOAD_TYPE) != LOAD_TYPE_LEARNED_APPLIANCE:
             return {}
+        if hasattr(self, "_policy_original") and self._existing.get(CONF_INSTANCES_YAML) != self._policy_original:
+            return {"base": "policy_changed"}
         coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
         if coordinator is None:
             return {}

@@ -81,6 +81,23 @@ as `Eco50`. Do not keep only the `Default` policy when learning named programmes
 Different programmes should have separate learned profiles, not invented names
 for otherwise identical runs.
 
+### Edit a programme after setup
+
+Open **Settings → Devices & services → Load Optimizer → Configure → Programme
+policies**. Choose the appliance ID and programme. The list includes configured
+names and programmes reported by the current sensor or learned on matching
+sources. If a name is missing, check the sensors in **Appliances and tariff**.
+
+New entries start disabled. To include one in normal recommendations, enable
+the policy and allow normal recommendations. Lower preference ranks are preferred.
+Leave extra runs off unless you want this programme considered for free or
+negative prices. These choices affect which programmes an already enabled
+controller can select. They do not activate the controller.
+
+Review the previous and proposed values before submitting. Close the flow to
+cancel. Programme edits preserve YAML comments. Use the YAML editor to change costs and cooldowns.
+Wait until all captures and queued starts have finished before saving.
+
 ## Tariff And Benchmark Fields
 
 | Field | What to enter |

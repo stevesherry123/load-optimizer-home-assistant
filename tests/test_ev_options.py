@@ -60,7 +60,7 @@ class EVOptionsTests(unittest.IsolatedAsyncioTestCase):
     async def test_learned_appliance_menu_is_unchanged(self):
         self.data["load_type"] = "learned_appliance"
         result = await self.flow.async_step_init()
-        self.assertEqual(result["menu_options"], ["appliances_tariff", "optimisation", "publishing",
+        self.assertEqual(result["menu_options"], ["appliances_tariff", "programmes", "optimisation", "publishing",
                                                  "price_cap", "dishwasher_control"])
 
     async def test_unsupported_type_still_aborts(self):
